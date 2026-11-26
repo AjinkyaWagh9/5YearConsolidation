@@ -44,10 +44,12 @@ Logs if something fails: `%LOCALAPPDATA%\FinanceSuite-build\pip.log` and
 
 ## Install / update on a PC
 
-1. Unzip `FinanceSuite.zip` anywhere, e.g. `C:\Apps\FinanceSuite` or `C:\Program Files\FinanceSuite`.
+1. Use `packaging\dist\FinanceSuite\` as it is, or unzip `FinanceSuite-Windows.zip`
+   anywhere, e.g. `C:\Apps\FinanceSuite` or `C:\Program Files\FinanceSuite`.
 2. Run `create_shortcut.bat` once.
-3. Each morning, run `KiteLogin.exe`: one browser login covers both screeners.
-4. Start `FinanceSuite.exe`.
+3. Start `FinanceSuite.exe`. Each morning, paste today's access token into either
+   tab and the other tab connects too. `KiteLogin.exe` is an optional browser
+   login that does the same.
 
 To update, replace the folder with the new build. Your data is not inside it.
 
