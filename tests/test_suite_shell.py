@@ -135,3 +135,106 @@ def test_standalone_5yearhigh_still_themes_the_whole_app():
         assert app.palette().color(QPalette.Window).name() == fyh_main.C["bg"].lower()
     finally:
         app.setPalette(original)
+
+
+# ── shared token sync: paste once, both tabs connect ─────────────────────────
+import time as _time
+from types import SimpleNamespace
+
+from finance_suite.core import kite_auth
+from finance_suite.shell import TokenSync
+
+
+class TokenTab(QMainWindow):
+    def __init__(self, name, token=None, fail=False):
+        super().__init__()
+        self.setWindowTitle(name)
+        self.session = SimpleNamespace(access_token=token)
+        self.adopted, self.fail = [], fail
+
+
+def _token_spec(name):
+    def adopt(w, t):
+        if w.fail:
+            raise RuntimeError("network down")
+        w.adopted.append(t)
+        w.session.access_token = t
+    return TabSpec(name, name, lambda: None,
+                   has_token=lambda w, t: w.session.access_token == t, adopt_token=adopt)
+
+
+def _sync(tmp_path, tabs, start_token=None):
+    f = tmp_path / "suite" / "access_token.json"
+    if start_token:
+        kite_auth.save_access_token(start_token, token_file=f)
+    load = lambda: kite_auth.load_access_token(token_file=f)
+    return f, TokenSync([(_token_spec(t.windowTitle()), t) for t in tabs], f, load, debounce_ms=50)
+
+
+def _wait(cond, timeout=5.0):
+    end = _time.monotonic() + timeout
+    while _time.monotonic() < end:
+        QApplication.processEvents()
+        if cond():
+            return True
+        _time.sleep(0.02)
+    return False
+
+
+def test_token_pasted_in_one_tab_reaches_the_other(tmp_path):
+    fyh, con = TokenTab("5YearHigh", token="NEW"), TokenTab("Consolidation")   # pasted in 5YearHigh
+    f, sync = _sync(tmp_path, [fyh, con], start_token="OLD")
+    kite_auth.save_access_token("NEW", token_file=f)
+    sync.check()
+    assert con.adopted == ["NEW"] and fyh.adopted == [], "the tab that already has it is left alone"
+
+
+def test_no_ping_pong_when_the_adopting_tab_saves_the_token_again(tmp_path):
+    con = TokenTab("Consolidation")
+    f, sync = _sync(tmp_path, [con])
+    kite_auth.save_access_token("NEW", token_file=f)
+    sync.check()
+    kite_auth.save_access_token("NEW", token_file=f)     # Consolidation's own save after validating
+    sync.check()
+    assert con.adopted == ["NEW"]
+
+
+def test_startup_token_is_not_re_applied(tmp_path):
+    con = TokenTab("Consolidation")
+    _, sync = _sync(tmp_path, [con], start_token="TODAY")
+    sync.check()                       # tabs restore the startup token on their own
+    assert con.adopted == []
+
+
+def test_one_tab_failing_does_not_block_the_other(tmp_path):
+    bad, good = TokenTab("A", fail=True), TokenTab("B")
+    f, sync = _sync(tmp_path, [bad, good])
+    kite_auth.save_access_token("NEW", token_file=f)
+    sync.check()
+    assert good.adopted == ["NEW"]
+
+
+def test_file_watcher_picks_up_saves_including_after_atomic_replace(tmp_path):
+    con = TokenTab("Consolidation")
+    f, sync = _sync(tmp_path, [con], start_token="OLD")
+    kite_auth.save_access_token("FIRST", token_file=f)       # os.replace -> new file object
+    assert _wait(lambda: con.adopted == ["FIRST"]), con.adopted
+    kite_auth.save_access_token("SECOND", token_file=f)      # watcher must still see it
+    assert _wait(lambda: con.adopted == ["FIRST", "SECOND"]), con.adopted
+
+
+def test_consolidation_login_in_progress_counts_as_having_the_token():
+    worker = SimpleNamespace(token="NEW", isRunning=lambda: True)
+    win = SimpleNamespace(kite_session=None, auth_worker=worker)
+    assert shell._consolidation_has_token(win, "NEW")
+    assert not shell._consolidation_has_token(win, "OTHER")
+    win.auth_worker = SimpleNamespace(token="NEW", isRunning=lambda: False)
+    assert not shell._consolidation_has_token(win, "NEW")
+
+
+def test_real_tabs_declare_how_to_adopt_a_token():
+    for spec in shell.DEFAULT_TABS:
+        assert spec.has_token and spec.adopt_token, spec.key
+    fyh = next(s for s in shell.DEFAULT_TABS if s.key == "5yearhigh")
+    assert fyh.has_token(SimpleNamespace(_kite_session=SimpleNamespace(access_token="T")), "T")
+    assert not fyh.has_token(SimpleNamespace(_kite_session=None), "T")

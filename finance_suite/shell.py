@@ -21,6 +21,10 @@ What the shell has to take care of because the windows are embedded:
   and the failed tab shows the error (full traceback in the log).
 * Background alerts — Consolidation only counts alerts in its header; when
   its tab is not visible the tab title shows the count, so they aren't missed.
+* One token for both tabs — the shared token file is watched; when a new
+  token for today appears (pasted into either tab, or saved by KiteLogin
+  while the suite is open), every tab that doesn't already have it connects
+  with it, so you never paste twice.
 * Logging — configured once, before either app is imported
   (core/logsetup.py): each app keeps its own capped log file, Consolidation's
   lines go only to screener.log, 5YearHigh's only to 5yearhigh.log, and the
@@ -35,7 +39,7 @@ import sys
 from dataclasses import dataclass
 from typing import Callable, Dict, List, Optional
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QFileSystemWatcher, QObject, Qt, QTimer
 from PySide6.QtGui import QFont
 from PySide6.QtWidgets import QApplication, QLabel, QMainWindow, QTabWidget, QWidget
 
@@ -50,10 +54,62 @@ class TabSpec:
     title: str
     factory: Callable[[], QMainWindow]
     alert_signal: Optional[Callable[[QMainWindow], object]] = None   # -> Qt signal or None
+    has_token: Optional[Callable[[QMainWindow, str], bool]] = None    # already using / logging in with it?
+    adopt_token: Optional[Callable[[QMainWindow, str], None]] = None  # connect this tab with the token
+
+
+class TokenSync(QObject):
+    """
+    Watches the shared Kite token file. When a new token for today appears,
+    every tab that doesn't already have it adopts it (connects with it).
+
+    The file is replaced atomically on save (os.replace), which drops it from
+    some file watchers, so the folder is watched too and the file re-added
+    after each change. Changes are debounced: one save can fire several events,
+    and the saving tab finishes its own bookkeeping first.
+    """
+
+    def __init__(self, targets: List[tuple], token_file, load_token: Callable[[], Optional[str]],
+                 debounce_ms: int = 600, parent=None):
+        super().__init__(parent)
+        self._targets = targets                  # [(TabSpec, window)]
+        self._file = str(token_file)
+        self._load = load_token
+        self._last = load_token()                # tabs restore the startup token themselves
+        self._timer = QTimer(self)
+        self._timer.setSingleShot(True)
+        self._timer.setInterval(debounce_ms)
+        self._timer.timeout.connect(self.check)
+        self._watcher = QFileSystemWatcher(self)
+        os.makedirs(os.path.dirname(self._file), exist_ok=True)
+        self._watcher.addPath(os.path.dirname(self._file))
+        self._rewatch()
+        self._watcher.fileChanged.connect(lambda *_: self._timer.start())
+        self._watcher.directoryChanged.connect(lambda *_: self._timer.start())
+
+    def _rewatch(self):
+        if os.path.exists(self._file) and self._file not in self._watcher.files():
+            self._watcher.addPath(self._file)
+
+    def check(self):
+        self._rewatch()
+        token = self._load()
+        if not token or token == self._last:
+            return
+        self._last = token
+        for spec, win in self._targets:
+            try:
+                if spec.has_token(win, token):
+                    continue
+                logger.info(f"New Kite token saved; connecting the {spec.title} tab with it")
+                spec.adopt_token(win, token)
+            except Exception:
+                logger.exception(f"Could not hand the new Kite token to the {spec.title} tab")
 
 
 class SuiteWindow(QMainWindow):
-    def __init__(self, specs: List[TabSpec]):
+    def __init__(self, specs: List[TabSpec], token_sync_file=None,
+                 token_loader: Optional[Callable[[], Optional[str]]] = None):
         super().__init__()
         self.setWindowTitle(APP_TITLE)
         self.resize(1460, 920)
@@ -66,14 +122,21 @@ class SuiteWindow(QMainWindow):
         self._unseen: Dict[QWidget, int] = {}
         self.embedded: List[QMainWindow] = []
         self.failed: Dict[str, str] = {}
+        self.token_sync: Optional[TokenSync] = None
 
+        token_targets = []
         for spec in specs:
             page = self._build(spec)
             self._titles[page] = spec.title
             self.tabs.addTab(page, spec.title)
+            if page in self.embedded and spec.has_token and spec.adopt_token:
+                token_targets.append((spec, page))
 
         self.tabs.currentChanged.connect(self._on_tab_changed)
         self._on_tab_changed(self.tabs.currentIndex())
+
+        if token_sync_file is not None and token_targets:
+            self.token_sync = TokenSync(token_targets, token_sync_file, token_loader, parent=self)
 
     # ── construction ─────────────────────────────────────────────────────────
     def _build(self, spec: TabSpec) -> QWidget:
@@ -157,11 +220,38 @@ def configure_logging():
     logger.info(f"Finance Suite starting — logs: {FYH_LOG} and {CON_LOG}")
 
 
+def _session_token(win, attr):
+    return getattr(getattr(win, attr, None), "access_token", None)
+
+
+def _consolidation_has_token(win, token):
+    if _session_token(win, "kite_session") == token:
+        return True
+    worker = getattr(win, "auth_worker", None)       # a login with this token is in progress
+    return bool(worker and worker.isRunning() and getattr(worker, "token", None) == token)
+
+
+def _consolidation_adopt(win, token):
+    win.token_input.setText(token)
+    win.connect_kite_with_token()                    # validates in the background, then goes live
+
+
 DEFAULT_TABS = [
-    TabSpec("5yearhigh", "5YearHigh Pro", _make_5yearhigh),
+    TabSpec("5yearhigh", "5YearHigh Pro", _make_5yearhigh,
+            has_token=lambda w, t: _session_token(w, "_kite_session") == t,
+            adopt_token=lambda w, t: w._connect_with_access_token(t)),
     TabSpec("consolidation", "Consolidation", _make_consolidation,
-            alert_signal=lambda w: getattr(getattr(w, "ticker_worker", None), "visual_alert", None)),
+            alert_signal=lambda w: getattr(getattr(w, "ticker_worker", None), "visual_alert", None),
+            has_token=_consolidation_has_token,
+            adopt_token=_consolidation_adopt),
 ]
+
+
+def _load_shared_token() -> Optional[str]:
+    from .core import kite_auth
+    from .five_year_high.config import TOKEN_FILE as FYH_TOKEN
+    from .consolidation.config import TOKEN_FILE as CON_TOKEN
+    return kite_auth.load_access_token(legacy_files=[FYH_TOKEN, CON_TOKEN])
 
 
 def selected_tabs(specs: List[TabSpec] = None, env: Optional[str] = None) -> List[TabSpec]:
@@ -196,7 +286,8 @@ def main():
     if not single_instance.acquire_or_explain([t.key for t in tabs], APP_TITLE):
         sys.exit(1)
 
-    win = SuiteWindow(tabs)
+    from .core.kite_auth import SHARED_TOKEN_FILE
+    win = SuiteWindow(tabs, token_sync_file=SHARED_TOKEN_FILE, token_loader=_load_shared_token)
     if win.failed and not win.embedded:
         logger.error(f"No screener could start: {win.failed}")
     win.show()

@@ -27,8 +27,9 @@ same folder, then fill in your Kite Connect credentials. Both apps use this one
 git-ignored file. You can set `KITE_API_KEY` and `KITE_API_SECRET` as
 environment variables instead; they take precedence.
 
-**Daily login.** Running either app's login (or pasting a token into either
-GUI) saves the token to one shared file, which both apps read: `data/` at the
+**Daily login.** Paste today's access token into either tab, or run
+`KiteLogin`. The token is saved to one shared file. In the combined window the
+other tab connects with it automatically, so you only paste once. The file is at `data/` at the
 repo root when running from source, `%APPDATA%\FinanceSuite` when frozen. Log
 in once a day and both apps are authenticated.
 
