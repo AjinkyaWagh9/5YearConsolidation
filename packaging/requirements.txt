@@ -1,0 +1,30 @@
+# Finance Suite (5YearHigh Pro + Consolidation) — runtime + build dependencies
+# Installed into an isolated venv by packaging\build_app.bat.
+
+# ── GUI ──
+PySide6>=6.5
+# ── Data & math ──
+numpy>=1.24
+pandas>=2.0
+pyarrow>=14.0            # Consolidation parquet price history
+# ── Charts ──
+matplotlib>=3.7
+# ── Market data ──
+kiteconnect>=5.0         # Zerodha Kite REST + WebSocket (shared TickHub)
+yfinance>=0.2.30
+# tvDatafeed pinned to a fixed commit so a future upstream change can't silently alter builds
+https://github.com/rongardF/tvdatafeed/archive/e6f6aaa7de439ac6e454d9b26d2760ded8dc4923.zip
+websocket-client
+# ── Networking ──
+httpx[http2]>=0.27
+requests>=2.31
+urllib3>=2.0
+certifi>=2024.0
+tenacity>=8.2
+# ── Alerts & notifications ──
+sounddevice>=0.4.6       # optional; falls back to winsound.Beep
+plyer>=2.1               # Windows toast notifications
+# ── Excel export (closed positions) ──
+openpyxl>=3.1
+# ── Build ──
+pyinstaller>=6.0

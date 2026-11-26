@@ -74,6 +74,15 @@ Tests run against temporary copies of both databases and token files
 
 ## Build (Windows)
 
-These are unchanged: `5YearHigh\build_app.bat` and `Consolidation\build_app.bat`.
-They need the whole repo checked out, because the specs pull in `finance_suite/`
-and `launchers/`.
+**Combined app (recommended):** `packaging\build_app.bat` builds one folder with
+`FinanceSuite.exe` (both screeners) and `KiteLogin.exe` (one daily login for
+both). See [packaging/BUILD_WINDOWS.md](packaging/BUILD_WINDOWS.md).
+
+The standalone builds still work: `5YearHigh\build_app.bat` and
+`Consolidation\build_app.bat`. All builds need the whole repo checked out and
+`finance_suite\core\kite_secrets.py` present.
+
+```
+python -m finance_suite.kite_login          # one daily login for both screeners
+python -m finance_suite.selfcheck           # verify a checkout (no login, no network)
+```

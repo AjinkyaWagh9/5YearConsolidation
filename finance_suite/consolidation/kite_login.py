@@ -36,6 +36,19 @@ def login():
     if kite is None:
         return False
 
+    cache_instruments(kite)
+
+    print()
+    print("=" * 58)
+    print("  Ready! Run:  python -m finance_suite.consolidation")
+    print("=" * 58)
+    print()
+    return True
+
+
+def cache_instruments(kite):
+    """Refresh this app's instrument-token cache from an authenticated Kite
+    session (also called by the Finance Suite's combined login)."""
     # Cache instruments for NSE Equities
     print("\n  Caching genuine NSE equity instrument tokens…")
     try:
@@ -52,13 +65,6 @@ def login():
     except Exception as e:
         print(f"  ⚠️  Instrument caching failed: {e}")
         print("     The app will attempt to cache on first use.")
-
-    print()
-    print("=" * 58)
-    print("  Ready! Run:  python -m finance_suite.consolidation")
-    print("=" * 58)
-    print()
-    return True
 
 
 if __name__ == "__main__":

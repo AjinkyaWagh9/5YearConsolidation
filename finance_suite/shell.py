@@ -189,7 +189,14 @@ def main():
     app.setApplicationName("FinanceSuite")
     app.setOrganizationName("FinanceSuite")
 
-    win = SuiteWindow(selected_tabs())
+    tabs = selected_tabs()
+    # One copy at a time: excludes a second suite and standalone copies of
+    # the screeners it opens (same databases, same Kite connection).
+    from .core import single_instance
+    if not single_instance.acquire_or_explain([t.key for t in tabs], APP_TITLE):
+        sys.exit(1)
+
+    win = SuiteWindow(tabs)
     if win.failed and not win.embedded:
         logger.error(f"No screener could start: {win.failed}")
     win.show()

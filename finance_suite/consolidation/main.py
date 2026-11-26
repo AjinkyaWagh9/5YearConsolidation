@@ -49,6 +49,11 @@ def main():
     app.setApplicationName("Consolidation")
     app.setOrganizationName("FinanceConsolidation")
 
+    # One copy at a time (also excludes the Finance Suite's Consolidation tab)
+    from ..core import single_instance
+    if not single_instance.acquire_or_explain(["consolidation"], "Consolidation"):
+        sys.exit(1)
+
     window = MainWindow()
     window.show()
 

@@ -38,8 +38,20 @@ if getattr(sys, "frozen", False):
     else:
         _base = Path.home() / ".consolidation"
 
-    # Prefer local data folder next to exe if present or writable
-    if (_exe_dir / "data").exists() or (_exe_dir / "Daily").exists():
+    def _writable_dir(d: Path) -> bool:
+        try:
+            d.mkdir(parents=True, exist_ok=True)
+            probe = d / ".write_test"
+            probe.write_text("")
+            probe.unlink()
+            return True
+        except OSError:
+            return False
+
+    # Prefer a local data folder next to the exe (portable mode), but only if
+    # it is writable: under C:\Program Files it is not, and using it would
+    # crash on the first database write. Then the per-user folder is used.
+    if ((_exe_dir / "data").exists() or (_exe_dir / "Daily").exists()) and _writable_dir(_exe_dir / "data"):
         DATA_DIR = _exe_dir / "data"
     else:
         DATA_DIR = _base
@@ -100,6 +112,20 @@ if getattr(sys, "frozen", False) and not CACHE_DB.exists():
                 break
             except Exception as e:
                 logger.warning("Failed to copy bundled DB from %s: %s", _bundled_db, e)
+
+# Seed the official NSE equities list the same way. The build bundles it, but
+# it is only ever read from DATA_DIR; without this a fresh install had to
+# download it from NSE on first use (which fails offline or when NSE blocks).
+if getattr(sys, "frozen", False) and not (DATA_DIR / "nse_equities.json").exists():
+    _bundle_dir = Path(getattr(sys, "_MEIPASS", Path(__file__).parent))
+    for _bundled_eq in (_bundle_dir / "data" / "nse_equities.json", _bundle_dir / "nse_equities.json"):
+        if _bundled_eq.exists():
+            try:
+                shutil.copy2(_bundled_eq, DATA_DIR / "nse_equities.json")
+                logger.info("Copied bundled NSE equities list to %s", DATA_DIR)
+                break
+            except Exception as e:
+                logger.warning("Failed to copy bundled NSE equities list: %s", e)
 
 # ── Quantitative Screening Parameters ───────────────────────────────────────
 LOOKBACK_OPTIONS = {

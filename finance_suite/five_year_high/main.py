@@ -4439,6 +4439,11 @@ def main():
     if missing_assets:
         logger.warning(f"Optional UI assets missing: {', '.join(missing_assets)}")
 
+    # One copy at a time (also excludes the Finance Suite's 5YearHigh tab)
+    from ..core import single_instance
+    if not single_instance.acquire_or_explain(["5yearhigh"], "5YearHigh Pro"):
+        sys.exit(1)
+
     win = MainWindow()
     win.show()
     sys.exit(app.exec())
