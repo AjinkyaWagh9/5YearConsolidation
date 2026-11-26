@@ -143,6 +143,8 @@ class ChartFetchWorker(QThread):
         now = datetime.now()
         from_date = now - timedelta(days=days_back)
 
+        from ..core.ratelimit import KITE_HISTORICAL
+        KITE_HISTORICAL.wait()
         records = self.kite.historical_data(
             instrument_token=token,
             from_date=from_date.strftime("%Y-%m-%d %H:%M:%S"),
@@ -290,6 +292,8 @@ class ChartFetchWorker(QThread):
                         token = get_instrument_token(self.symbol, self.exchange)
                         if token:
                             now = datetime.now()
+                            from ..core.ratelimit import KITE_HISTORICAL
+                            KITE_HISTORICAL.wait()
                             recs = self.kite.historical_data(
                                 instrument_token=token,
                                 from_date=(now - timedelta(days=1830)).strftime("%Y-%m-%d"),

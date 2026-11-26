@@ -1,6 +1,10 @@
 """
-5YearHigh Pro — Parking Sensor Alert System
-==============================================
+Finance Suite — Parking Sensor Alert System (shared)
+=====================================================
+One process-wide alert stream: start_parking_alert() always stops the alert
+already playing first, so alerts from different screeners never overlap or
+fight over the audio device. Any screener that adds audio must use this module.
+
 Cross-platform audio alert with intensifying beeps.
 macOS: generates a real tone using numpy + sounddevice (loud, frequency-accurate).
        Falls back to afplay system sound if numpy/sounddevice not available.
@@ -18,15 +22,14 @@ import time
 import logging
 from typing import Optional
 
-from .config import (
-    BEEP_BASE_FREQ,
-    BEEP_MAX_FREQ,
-    BEEP_BASE_INTERVAL,
-    BEEP_MIN_INTERVAL,
-    BEEP_DURATION_MS,
-)
+# ── Audio Alert Settings (moved from five_year_high/config.py) ──────────────
+BEEP_BASE_FREQ       = 800                 # Hz — base frequency for beep
+BEEP_MAX_FREQ        = 2400                # Hz — max frequency (intense alert)
+BEEP_BASE_INTERVAL   = 1.0                 # Seconds between beeps at threshold
+BEEP_MIN_INTERVAL    = 0.08                # Fastest beep interval (like parking)
+BEEP_DURATION_MS     = 120                 # Duration of each beep in ms
 
-logger = logging.getLogger("5yearhigh.alerts")
+logger = logging.getLogger("finance_suite.core.alerts")
 
 _alert_thread: Optional[threading.Thread] = None
 _alert_lock   = threading.Lock()

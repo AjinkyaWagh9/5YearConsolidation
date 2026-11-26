@@ -81,14 +81,14 @@ hiddenimports += [
     "finance_suite.consolidation.db",
     "finance_suite.consolidation.engine",
     "finance_suite.consolidation.ticker",
-    "finance_suite.consolidation.alerts",
-    "finance_suite.consolidation.cache",
     "finance_suite.consolidation.cache_builder",
     "finance_suite.consolidation.chart_panel",
     "finance_suite.consolidation.ui_main",
     "finance_suite.consolidation.main",
     "finance_suite.consolidation.kite_login",
-    "finance_suite.consolidation.kite_secrets",
+    "finance_suite.core.kite_auth",
+    "finance_suite.core.kite_secrets",
+    "finance_suite.core.ratelimit",
 ]
 
 # Optional icon candidate

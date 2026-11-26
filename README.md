@@ -21,11 +21,15 @@ Each app's data stays in its own folder: `5YearHigh/data` and
 
 ## First-time setup
 
-Copy `kite_secrets.example.py` to `kite_secrets.py` in both
-`finance_suite/five_year_high/` and `finance_suite/consolidation/`, then fill
-in your Kite Connect credentials. Those files are git-ignored. You can set
-`KITE_API_KEY` and `KITE_API_SECRET` as environment variables instead; they
-take precedence.
+Copy `finance_suite/core/kite_secrets.example.py` to `kite_secrets.py` in the
+same folder, then fill in your Kite Connect credentials. Both apps use this one
+git-ignored file. You can set `KITE_API_KEY` and `KITE_API_SECRET` as
+environment variables instead; they take precedence.
+
+**Daily login.** Running either app's login (or pasting a token into either
+GUI) saves the token to one shared file, which both apps read: `data/` at the
+repo root when running from source, `%APPDATA%\FinanceSuite` when frozen. Log
+in once a day and both apps are authenticated.
 
 ## Run from source (from the repo root)
 

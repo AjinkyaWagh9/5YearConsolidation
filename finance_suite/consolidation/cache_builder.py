@@ -50,34 +50,9 @@ logger = logging.getLogger("consolidation.cache_builder")
 # RATE LIMITER
 # =============================================================================
 
-class RateLimiter:
-    """
-    Token-bucket rate limiter enforcing Kite Connect API limits (default 3 calls/sec).
-    Thread-safe and shared across parallel historical fetch workers.
-    """
-    def __init__(self, max_calls: int = 3, period: float = 1.0):
-        self.max_calls = max_calls
-        self.period = period
-        self.lock = threading.Lock()
-        self._calls: List[float] = []
-
-    def wait(self):
-        """Block until an execution slot is available."""
-        with self.lock:
-            now = time.monotonic()
-            self._calls = [t for t in self._calls if t > now - self.period]
-            if len(self._calls) >= self.max_calls:
-                scheduled = max(now, self._calls[-self.max_calls] + self.period)
-            else:
-                scheduled = now
-            self._calls.append(scheduled)
-            sleep_for = max(0.0, scheduled - now)
-
-        if sleep_for > 0:
-            time.sleep(sleep_for)
-
-
-_rate_limiter = RateLimiter(max_calls=KITE_HISTORICAL_RATE_LIMIT, period=1.0)
+# One process-wide limiter shared by every Kite historical_data() call in the
+# suite (both apps share one API key). See finance_suite/core/ratelimit.py.
+from ..core.ratelimit import RateLimiter, KITE_HISTORICAL as _rate_limiter  # noqa: E402,F401
 
 
 # =============================================================================

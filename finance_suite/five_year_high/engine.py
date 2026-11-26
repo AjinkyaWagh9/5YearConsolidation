@@ -36,43 +36,9 @@ logger = logging.getLogger("5yearhigh.engine")
 # RATE LIMITER — Kite historical API: max 3 requests/second
 # =============================================================================
 
-class RateLimiter:
-    """
-    Token bucket rate limiter.
-    Ensures we never exceed max_calls per period seconds.
-    Thread-safe — shared across all worker threads.
-    """
-    def __init__(self, max_calls: int = 3, period: float = 1.0):
-        self.max_calls = max_calls
-        self.period = period
-        self._lock = threading.Lock()
-        self._calls: list[float] = []
-
-    def wait(self):
-        """Block until a request slot is available."""
-        sleep_for = 0.0
-        with self._lock:
-            now = time.monotonic()
-            # Remove calls outside the current window
-            self._calls = [t for t in self._calls if now - t < self.period]
-
-            if len(self._calls) >= self.max_calls:
-                # Compute sleep time, but release the lock before sleeping
-                sleep_for = self.period - (now - self._calls[0]) + 0.01
-
-        # Sleep OUTSIDE the lock so other threads aren't blocked
-        if sleep_for > 0:
-            time.sleep(sleep_for)
-
-        with self._lock:
-            # Prune again after waking (other threads may have run)
-            now = time.monotonic()
-            self._calls = [t for t in self._calls if now - t < self.period]
-            self._calls.append(now)
-
-
-# Shared across all worker threads
-_kite_rate_limiter = RateLimiter(max_calls=3, period=1.0)
+# One process-wide limiter shared by every Kite historical_data() call in the
+# suite (both apps share one API key). See finance_suite/core/ratelimit.py.
+from ..core.ratelimit import RateLimiter, KITE_HISTORICAL as _kite_rate_limiter  # noqa: E402,F401
 
 
 # =============================================================================

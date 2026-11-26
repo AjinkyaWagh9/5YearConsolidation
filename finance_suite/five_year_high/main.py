@@ -86,7 +86,7 @@ from .notes import (
     StrategyNotesModel, StrategyNotesProxyModel, NOTE_COLUMNS,
     export_strategy_notes_to_excel, _format_date, NotesCellDelegate
 )
-from .alerts import (
+from ..core.alerts import (
     start_parking_alert, stop_parking_alert,
     intensity_description,
 )

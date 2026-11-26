@@ -20,14 +20,9 @@ from typing import Optional, Set
 logger = logging.getLogger("consolidation.config")
 
 # ── Zerodha Kite Connect Credentials ────────────────────────────────────────
-# Priority: environment variables > local kite_secrets.py (git-ignored; copy
-# kite_secrets.example.py). PyInstaller bundles kite_secrets.py automatically.
-try:
-    from . import kite_secrets as _kite_secrets
-except ImportError:
-    _kite_secrets = None
-KITE_API_KEY    = os.environ.get("KITE_API_KEY")    or getattr(_kite_secrets, "KITE_API_KEY",    "your_api_key_here")
-KITE_API_SECRET = os.environ.get("KITE_API_SECRET") or getattr(_kite_secrets, "KITE_API_SECRET", "your_api_secret_here")
+# Shared by the whole suite: env vars > finance_suite/core/kite_secrets.py.
+from ..core import kite_auth as _kite_auth
+from ..core.kite_auth import KITE_API_KEY, KITE_API_SECRET, is_configured  # noqa: F401
 
 # ── Paths ────────────────────────────────────────────────────────────────────
 # Source checkout home for this app's data (repo/Consolidation). The code lives
@@ -159,43 +154,21 @@ RECOVERY_GUARD_RATIO = 1.00 # Strict: current_drop >= min_drop_pct * 1.0 so Drop
 PROXIMITY_ALERT_PCT = 2.0   # Trigger visual toast when within 2% of Upper Base Boundary
 
 # ── Concurrency & Real-time Settings ────────────────────────────────────────
-KITE_HISTORICAL_RATE_LIMIT = 3 # Max Kite historical API requests per second
+from ..core.ratelimit import KITE_HISTORICAL_RATE_LIMIT  # noqa: E402,F401  (shared limiter)
 KITE_WORKERS = 3               # Worker threads for Kite API calls
 TICK_BATCH_MS = 250            # WebSocket tick processing interval (ms)
 MAX_KITE_SUBSCRIPTIONS = 3000
 
 # ── Token Management ────────────────────────────────────────────────────────
 def save_access_token(access_token: str):
-    """Save today's Zerodha access token to disk."""
-    payload = {
-        "access_token": access_token,
-        "timestamp": time.time(),
-        "date": time.strftime("%Y-%m-%d"),
-    }
-    TOKEN_FILE.write_text(json.dumps(payload, indent=2), encoding="utf-8")
+    """Save today's access token to the suite-wide token file (shared by both
+    apps). Also mirrored to this app's legacy TOKEN_FILE for older builds."""
+    _kite_auth.save_access_token(access_token, mirror_files=[TOKEN_FILE])
 
 
 def load_access_token() -> Optional[str]:
-    """Load today's access token. Returns None if expired or missing."""
-    if not TOKEN_FILE.exists():
-        return None
-    try:
-        data = json.loads(TOKEN_FILE.read_text(encoding="utf-8"))
-        if data.get("date") == time.strftime("%Y-%m-%d"):
-            return data.get("access_token")
-        return None
-    except (json.JSONDecodeError, KeyError):
-        return None
-
-
-def is_configured() -> bool:
-    """Check if API credentials are valid non-placeholders."""
-    return bool(
-        KITE_API_KEY
-        and KITE_API_SECRET
-        and KITE_API_KEY != "your_api_key_here"
-        and KITE_API_SECRET != "your_api_secret_here"
-    )
+    """Load today's access token (newest of shared + legacy file). None if expired or missing."""
+    return _kite_auth.load_access_token(legacy_files=[TOKEN_FILE])
 
 
 # ── Genuine NSE Equity Universe Filtering ────────────────────────────────────

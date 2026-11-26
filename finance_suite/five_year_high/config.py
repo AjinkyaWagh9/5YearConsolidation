@@ -14,14 +14,9 @@ import re
 from pathlib import Path
 
 # ── Zerodha Kite Connect Credentials ────────────────────────────────────────
-# Priority: environment variables > local kite_secrets.py (git-ignored; copy
-# kite_secrets.example.py). PyInstaller bundles kite_secrets.py automatically.
-try:
-    from . import kite_secrets as _kite_secrets
-except ImportError:
-    _kite_secrets = None
-KITE_API_KEY    = os.environ.get("KITE_API_KEY")    or getattr(_kite_secrets, "KITE_API_KEY",    "your_api_key_here")
-KITE_API_SECRET = os.environ.get("KITE_API_SECRET") or getattr(_kite_secrets, "KITE_API_SECRET", "your_api_secret_here")
+# Shared by the whole suite: env vars > finance_suite/core/kite_secrets.py.
+from ..core import kite_auth as _kite_auth
+from ..core.kite_auth import KITE_API_KEY, KITE_API_SECRET, is_configured  # noqa: F401
 
 import shutil
 
@@ -152,45 +147,19 @@ SCAN_WORKERS         = 40                  # Parallel threads for batch scan
 WEBSOCKET_RECONNECT  = 5                   # Seconds before WS reconnect
 TICK_PROCESS_INTERVAL = 2                  # Seconds between tick-batch processing
 
-# ── Audio Alert Settings ────────────────────────────────────────────────────
-BEEP_BASE_FREQ       = 800                 # Hz — base frequency for beep
-BEEP_MAX_FREQ        = 2400                # Hz — max frequency (intense alert)
-BEEP_BASE_INTERVAL   = 1.0                 # Seconds between beeps at threshold
-BEEP_MIN_INTERVAL    = 0.08                # Fastest beep interval (like parking)
-BEEP_DURATION_MS     = 120                 # Duration of each beep in ms
+# ── Audio Alert Settings: now in finance_suite/core/alerts.py ──────────────
 
 
 # ── Token Management ────────────────────────────────────────────────────────
 def save_access_token(access_token: str):
-    """Save today's access token to disk."""
-    payload = {
-        "access_token": access_token,
-        "timestamp": time.time(),
-        "date": time.strftime("%Y-%m-%d"),
-    }
-    TOKEN_FILE.write_text(json.dumps(payload, indent=2), encoding="utf-8")
+    """Save today's access token to the suite-wide token file (shared by both
+    apps). Also mirrored to this app's legacy TOKEN_FILE for older builds."""
+    _kite_auth.save_access_token(access_token, mirror_files=[TOKEN_FILE])
 
 
 def load_access_token() -> str | None:
-    """Load today's access token. Returns None if expired or missing."""
-    if not TOKEN_FILE.exists():
-        return None
-    try:
-        data = json.loads(TOKEN_FILE.read_text(encoding="utf-8"))
-        # Token is valid only for today
-        if data.get("date") == time.strftime("%Y-%m-%d"):
-            return data["access_token"]
-        return None
-    except (json.JSONDecodeError, KeyError):
-        return None
-
-
-def is_configured() -> bool:
-    """Check if API credentials are set (not placeholder)."""
-    return (
-        KITE_API_KEY != "your_api_key_here"
-        and KITE_API_SECRET != "your_api_secret_here"
-    )
+    """Load today's access token (newest of shared + legacy file). None if expired or missing."""
+    return _kite_auth.load_access_token(legacy_files=[TOKEN_FILE])
 
 
 # ── Filter / Exclusion Lists ────────────────────────────────────────────────
