@@ -1,0 +1,34 @@
+# ==============================================================================
+# Consolidation Screener — Dependencies
+# ==============================================================================
+# Install all dependencies manually with:
+#     pip install -r requirements.txt
+#
+# Note: When using build_app.bat or build.bat on Windows, these dependencies
+# are automatically installed inside an isolated virtual environment (.venv_build).
+# ==============================================================================
+
+# ── GUI Framework ─────────────────────────────────────────────────────────────
+PySide6>=6.5.0
+
+# ── Numerical, Charting & Data Processing ──────────────────────────────────────
+numpy>=1.24.0
+pandas>=2.0.0
+matplotlib>=3.7.0
+
+# ── Financial Market APIs & Live Feeds ────────────────────────────────────────
+kiteconnect>=5.0.0
+pyarrow>=14.0.0
+
+# ── Networking & Security ─────────────────────────────────────────────────────
+certifi>=2024.0.0
+requests>=2.31.0
+urllib3>=2.0.0
+
+# ── Audio Alert System ────────────────────────────────────────────────────────
+# sounddevice is optional but recommended; falls back to winsound.Beep on Windows
+sounddevice>=0.4.6
+
+# ── Windows Packaging (Build-Time Only) ────────────────────────────────────────
+# Used by build_app.bat to freeze the Python application into a standalone .exe
+pyinstaller>=6.0.0

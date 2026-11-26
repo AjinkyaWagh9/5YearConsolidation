@@ -1,0 +1,293 @@
+"""
+Consolidation — Configuration & Settings (config.py)
+===================================================
+Manages system paths, parameters for consolidation quantitative screening,
+and Zerodha Kite Connect credentials / session management.
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+import os
+import re
+import shutil
+import sys
+import time
+from pathlib import Path
+from typing import Optional, Set
+
+logger = logging.getLogger("consolidation.config")
+
+# ── Zerodha Kite Connect Credentials ────────────────────────────────────────
+# Priority: environment variables > local kite_secrets.py (git-ignored; copy
+# kite_secrets.example.py). PyInstaller bundles kite_secrets.py automatically.
+try:
+    import kite_secrets as _kite_secrets
+except ImportError:
+    _kite_secrets = None
+KITE_API_KEY    = os.environ.get("KITE_API_KEY")    or getattr(_kite_secrets, "KITE_API_KEY",    "your_api_key_here")
+KITE_API_SECRET = os.environ.get("KITE_API_SECRET") or getattr(_kite_secrets, "KITE_API_SECRET", "your_api_secret_here")
+
+# ── Paths ────────────────────────────────────────────────────────────────────
+if getattr(sys, "frozen", False):
+    _exe_dir = Path(sys.executable).parent
+    if sys.platform == "win32":
+        _base = Path(os.environ.get("APPDATA", str(Path.home()))) / "Consolidation"
+    elif sys.platform == "darwin":
+        _base = Path.home() / "Library" / "Application Support" / "Consolidation"
+    else:
+        _base = Path.home() / ".consolidation"
+
+    # Prefer local data folder next to exe if present or writable
+    if (_exe_dir / "data").exists() or (_exe_dir / "Daily").exists():
+        DATA_DIR = _exe_dir / "data"
+    else:
+        DATA_DIR = _base
+
+    # Locate Daily parquet folder across possible user paste locations
+    DAILY_DIR = DATA_DIR / "Daily"
+    cand_dirs = [
+        _exe_dir / "data" / "Daily",
+        _exe_dir / "Daily",
+        _exe_dir / "data",
+        _base / "Daily",
+        _base,
+    ]
+    for cand in cand_dirs:
+        if cand.is_dir() and (any(cand.glob("*_daily.parquet")) or any(cand.glob("*.parquet"))):
+            DAILY_DIR = cand
+            break
+else:
+    DATA_DIR = Path(__file__).parent / "data"
+    DAILY_DIR = DATA_DIR / "Daily"
+    # Fallback if parquet files are in data/ or root Daily/
+    if not (DAILY_DIR.exists() and any(DAILY_DIR.glob("*.parquet"))):
+        for cand in [Path(__file__).parent / "Daily", DATA_DIR]:
+            if cand.is_dir() and (any(cand.glob("*_daily.parquet")) or any(cand.glob("*.parquet"))):
+                DAILY_DIR = cand
+                break
+
+DATA_DIR.mkdir(parents=True, exist_ok=True)
+DAILY_DIR.mkdir(parents=True, exist_ok=True)
+
+TOKEN_FILE = DATA_DIR / "access_token.json"
+CACHE_DB = DATA_DIR / "consolidation.db"
+LOG_FILE = DATA_DIR / "screener.log"
+
+# Migrate existing fallen_giants.db to consolidation.db if present
+_legacy_db = DATA_DIR / "fallen_giants.db"
+if _legacy_db.exists() and not CACHE_DB.exists():
+    try:
+        shutil.move(_legacy_db, CACHE_DB)
+    except Exception:
+        pass
+
+# Pre-bundled database support if frozen
+if getattr(sys, "frozen", False) and not CACHE_DB.exists():
+    _bundle_dir = Path(getattr(sys, "_MEIPASS", Path(__file__).parent))
+    _exe_dir = Path(sys.executable).parent
+    _db_candidates = [
+        _exe_dir / "data" / "consolidation.db",
+        _exe_dir / "consolidation.db",
+        _bundle_dir / "data" / "consolidation.db",
+        _bundle_dir / "consolidation.db",
+    ]
+    for _bundled_db in _db_candidates:
+        if _bundled_db.exists():
+            try:
+                shutil.copy2(_bundled_db, CACHE_DB)
+                logger.info("Copied initial database from %s to %s", _bundled_db, CACHE_DB)
+                break
+            except Exception as e:
+                logger.warning("Failed to copy bundled DB from %s: %s", _bundled_db, e)
+
+# ── Quantitative Screening Parameters ───────────────────────────────────────
+LOOKBACK_OPTIONS = {
+    "1 Year (252 bars)": 252,
+    "2 Years (504 bars)": 504,
+    "3 Years (756 bars)": 756,
+    "5 Years (1260 bars)": 1260,
+}
+DEFAULT_LOOKBACK_BARS = 756  # 3 Years
+
+DROP_PCT_OPTIONS = {
+    "30%": 0.30,
+    "40%": 0.40,
+    "50%": 0.50,
+    "60%": 0.60,
+    "70%": 0.70,
+}
+DEFAULT_DROP_PCT = 0.50  # 50%
+
+WINDOW_DAYS_OPTIONS = {
+    "30": 30,
+    "60": 60,
+    "90": 90,
+}
+DEFAULT_WINDOW_DAYS = 60  # 60 Trading Days
+
+VOLUME_OPTIONS = {
+    "None": 0,
+    "> 50,000 shares": 50_000,
+    "> 100,000 shares": 100_000,
+    "> 250,000 shares": 250_000,
+    "> 500,000 shares": 500_000,
+}
+DEFAULT_MIN_VOLUME = 100_000
+DEFAULT_MIN_TURNOVER = 10_000_000.0  # ₹1 Crore (30-day average daily turnover in ₹)
+
+PRICE_OPTIONS = {
+    "≥ ₹50": 50.0,
+    "≥ ₹100": 100.0,
+    "≥ ₹200": 200.0,
+    "≥ ₹500": 500.0,
+    "All Prices": 0.0,
+}
+DEFAULT_MIN_PRICE = 50.0  # Floor price: exclude penny stocks below ₹50
+
+# Base Corridor & Tolerance Settings (Fixed per logic.md)
+CORRIDOR_BAND_PCT = 0.20    # ±20% corridor: [0.80 * Mean, 1.20 * Mean]
+IN_RANGE_TOLERANCE = 0.95   # >= 95% of closes inside corridor
+RECOVERY_GUARD_RATIO = 1.00 # Strict: current_drop >= min_drop_pct * 1.0 so Drop % strictly matches filter
+
+# Visual Alert Threshold
+PROXIMITY_ALERT_PCT = 2.0   # Trigger visual toast when within 2% of Upper Base Boundary
+
+# ── Concurrency & Real-time Settings ────────────────────────────────────────
+KITE_HISTORICAL_RATE_LIMIT = 3 # Max Kite historical API requests per second
+KITE_WORKERS = 3               # Worker threads for Kite API calls
+TICK_BATCH_MS = 250            # WebSocket tick processing interval (ms)
+MAX_KITE_SUBSCRIPTIONS = 3000
+
+# ── Token Management ────────────────────────────────────────────────────────
+def save_access_token(access_token: str):
+    """Save today's Zerodha access token to disk."""
+    payload = {
+        "access_token": access_token,
+        "timestamp": time.time(),
+        "date": time.strftime("%Y-%m-%d"),
+    }
+    TOKEN_FILE.write_text(json.dumps(payload, indent=2), encoding="utf-8")
+
+
+def load_access_token() -> Optional[str]:
+    """Load today's access token. Returns None if expired or missing."""
+    if not TOKEN_FILE.exists():
+        return None
+    try:
+        data = json.loads(TOKEN_FILE.read_text(encoding="utf-8"))
+        if data.get("date") == time.strftime("%Y-%m-%d"):
+            return data.get("access_token")
+        return None
+    except (json.JSONDecodeError, KeyError):
+        return None
+
+
+def is_configured() -> bool:
+    """Check if API credentials are valid non-placeholders."""
+    return bool(
+        KITE_API_KEY
+        and KITE_API_SECRET
+        and KITE_API_KEY != "your_api_key_here"
+        and KITE_API_SECRET != "your_api_secret_here"
+    )
+
+
+# ── Genuine NSE Equity Universe Filtering ────────────────────────────────────
+
+_official_nse_equities: Optional[Set[str]] = None
+
+
+def get_official_nse_equities() -> Set[str]:
+    """
+    Returns set of official active NSE equity symbols (series EQ, BE).
+    Caches to data/nse_equities.json locally for instant offline startup.
+    """
+    global _official_nse_equities
+    if _official_nse_equities is not None:
+        return _official_nse_equities
+
+    cache_file = DATA_DIR / "nse_equities.json"
+    if cache_file.exists():
+        try:
+            _official_nse_equities = set(json.loads(cache_file.read_text(encoding="utf-8")))
+            if _official_nse_equities:
+                return _official_nse_equities
+        except Exception:
+            pass
+
+    try:
+        import urllib.request
+        import csv
+        url = "https://archives.nseindia.com/content/equities/EQUITY_L.csv"
+        req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
+        with urllib.request.urlopen(req, timeout=8) as resp:
+            lines = resp.read().decode("utf-8").splitlines()
+            reader = csv.DictReader(lines)
+            syms = [
+                r["SYMBOL"].strip().upper()
+                for r in reader
+                if r.get(" SERIES", "").strip() in ("EQ", "BE")
+            ]
+            if syms:
+                cache_file.write_text(json.dumps(syms, indent=2), encoding="utf-8")
+                _official_nse_equities = set(syms)
+                return _official_nse_equities
+    except Exception as e:
+        logger.debug(f"Could not refresh official NSE equity master online: {e}")
+
+    _official_nse_equities = set()
+    return _official_nse_equities
+
+
+def is_genuine_nse_equity(symbol: str, name: str = "") -> bool:
+    """
+    Strict filter for genuine NSE Equity stocks:
+    Excludes:
+    - BSE stocks (only NSE)
+    - Mutual funds
+    - Indices (spaces, 'NIFTY 50', 'INDIA VIX', etc.)
+    - Government securities, Treasury bills, SDLs, bonds (starts with digit, or suffixes -GS, -TB, -SG, -N0..9, etc.)
+    - ETFs & Liquid Case (ends with BEES, ETF, CASE, LIQUID, or named ETF/Liquid/Bees)
+    """
+    s = symbol.upper().strip()
+    n = name.upper().strip() if name else ""
+    if not s or " " in s:
+        return False
+    # No bonds, SDLs, debt, T-Bills (starts with digit or bond/debt series)
+    if re.match(r"^\d", s):
+        return False
+    base_sym = re.sub(r"-(BE|BZ)$", "", s)
+    if any(suffix in base_sym for suffix in [
+        "-GS", "-TB", "-SG", "-N0", "-N1", "-N2", "-N3", "-N4", "-N5",
+        "-N6", "-N7", "-N8", "-N9", "-NE", "-NF", "-ND", "-SM", "-ST",
+        "-NAV", "-IV", "-GB"
+    ]):
+        return False
+    # No ETFs, Gold/Silver ETFs, Liquid ETFs, Liquidcase
+    if s.endswith("BEES") or s.endswith("ETF") or s.endswith("CASE") or s.endswith("LIQUID"):
+        return False
+    if s.startswith("LIQUID"):
+        return False
+    if any(etf_kw in s for etf_kw in (
+        "TOP100CASE", "GROWWEV", "BHARATBOND", "ICICIB22", "EBANKNIFTY",
+        "PSUBNKIETF", "SBISMLETF", "NIFTYBETF", "BBNPNBETF", "AONENIFTY",
+        "LIQUIDBETA", "BBETF0432", "LICNETFN50", "MOVALUE", "ITAXIS",
+        "UNIONGOLD", "HDFCGOLD", "SETFGOLD", "BSLGOLDETF"
+    )):
+        return False
+    if any(k in n for k in ("ETF", "EXCHANGE TRADED FUND", "MUTUAL FUND", "INDEX FUND", "LIQUID FUND", "NIFTY 50 INDEX")):
+        return False
+    return True
+
+
+def is_valid_nse_equity(symbol: str, name: str = "") -> bool:
+    """Combines genuine equity heuristic checks with official NSE equity master list."""
+    if not is_genuine_nse_equity(symbol, name):
+        return False
+    official = get_official_nse_equities()
+    if official:
+        clean = re.sub(r"-(BE|BZ)$", "", symbol.replace(".NS", "").replace(".BO", "").strip().upper())
+        return clean in official
+    return True

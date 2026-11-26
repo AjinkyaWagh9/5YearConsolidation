@@ -1,0 +1,32 @@
+# Secrets
+kite_secrets.py
+access_token.json
+.env
+
+# Runtime data, databases, caches, logs
+data/
+*.db
+*.db-wal
+*.db-shm
+*.sqlite3
+*.parquet
+*.log
+crash.txt
+
+# Generated backtest output
+5YearHigh/Backtest/output/
+5YearHigh/Backtest/output_smoke/
+
+# Python / build artifacts
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv*/
+venv/
+build/
+dist/
+
+# OS / editor
+.DS_Store
+.idea/
+.vscode/

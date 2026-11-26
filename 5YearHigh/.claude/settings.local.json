@@ -1,0 +1,12 @@
+{
+  "permissions": {
+    "allow": [
+      "Read(//Users/ajinkyawagh/Desktop/STARTUP/Inside Box Strategy/data/**)",
+      "Bash(python3 -)",
+      "Bash(PYTHONPATH=Scripts timeout 30 python3 -m unittest tests.test_volume_spike.TestVolumeSpikeTracker.test_request_cached_symbol_does_not_deadlock)",
+      "Bash(echo \"EXIT: $?\")",
+      "Bash(PYTHONPATH=Scripts python3 -m unittest tests.test_volume_spike.TestVolumeSpikeTracker.test_request_cached_symbol_does_not_deadlock)",
+      "Bash(PYTHONPATH=../Scripts python3 -m unittest test_volume_spike.TestVolumeSpikeTracker.test_request_cached_symbol_does_not_deadlock)"
+    ]
+  }
+}

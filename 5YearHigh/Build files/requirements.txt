@@ -1,0 +1,38 @@
+# 5YearHigh Pro — Dependencies
+# Install: pip install -r requirements.txt
+
+# ── GUI Framework ──
+PySide6>=6.5
+
+# ── Data & Math ──
+numpy>=1.24
+pandas>=2.0
+yfinance>=0.2.30
+https://github.com/rongardF/tvdatafeed/archive/main.zip
+websocket-client
+
+# ── Zerodha Kite Connect (optional — falls back to yfinance) ──
+kiteconnect>=5.0
+
+# ── Charts ──
+matplotlib>=3.7
+
+# ── News / API Fetching ──
+httpx[http2]>=0.27
+tenacity>=8.2
+
+# ── Audio / Parking Sensor Alerts ──
+sounddevice>=0.4.6
+
+# ── Excel Export (closed positions) ──
+openpyxl>=3.1
+
+# ── OS Notifications (Windows native) ──
+plyer>=2.1
+
+# ── Build only (Windows desktop app — not needed at runtime) ──
+# Installed automatically by build_app.bat. See BUILD_WINDOWS.md.
+pyinstaller>=6.0
+
+# ── Testing & Quality (Development only) ──
+pytest>=7.0
