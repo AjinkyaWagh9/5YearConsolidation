@@ -10,31 +10,37 @@ FinanceSuite\
   _internal\            shared Python/Qt libraries (leave as is)
 ```
 
-## Requirements (build machine)
+## One-click build
 
-- Windows 10 or 11, **64-bit**
-- **64-bit** Python 3.10 – 3.13 from python.org, with "Add Python to PATH" ticked
-  (32-bit Python can't address the memory the caches need)
-- Microsoft Visual C++ Redistributable 2015–2022 (x64); most PCs already have it
-- The whole repository checked out: the spec uses `finance_suite\`, `launchers\`,
-  `5YearHigh\` (icons) and `Consolidation\data\` (seed files)
+1. **On the Mac:** `python3 tools/make_windows_zip.py` writes
+   `~/Desktop/FinanceSuite-project.zip` (about 1 MB: source plus build scripts,
+   without databases, logs, tokens or git history). It includes your
+   `kite_secrets.py`, so keep the zip private. Zipping the whole folder in
+   Finder also works; the zip is just much larger.
+2. **On Windows:** copy the zip over, right-click → *Extract All*, open the
+   `FinanceSuite` folder and **double-click `build.bat`**.
 
-## One-time setup: credentials
+`build.bat` then does everything:
 
-Copy `finance_suite\core\kite_secrets.example.py` to `kite_secrets.py` in the
-same folder and fill in your Kite Connect API key and secret. The build bundles
-this file. It is git-ignored, so it never reaches GitHub. The build stops if
-the file is missing.
+| Step | What happens |
+|---|---|
+| 1. Credentials | Uses `finance_suite\core\kite_secrets.py`; if it's missing, asks for the API key and secret once and saves them there |
+| 2. Python | Uses a suitable installed Python (64-bit, 3.10–3.13). If there is none, it downloads the official Python 3.12.10 installer from python.org, **checks its SHA-256**, and installs it for your user only: no admin rights, PATH left unchanged |
+| 3. Build environment | Creates `%LOCALAPPDATA%\FinanceSuite-build\venv` (reused next time) |
+| 4. Dependencies | Downloads and installs everything in `packaging\requirements.txt` |
+| 5. Build | Runs PyInstaller with `finance_suite.spec` |
+| 6. Verify | Runs `KiteLogin.exe --self-check` on the result, zips the app to `FinanceSuite-Windows.zip`, and opens the app folder |
 
-## Build
+The first run takes about 10–20 minutes, mostly downloads. Later runs reuse the
+tools and take a few minutes. The finished app is in `packaging\dist\FinanceSuite\`.
 
-Double-click `packaging\build_app.bat`, or run it from a terminal. It:
+What you need: Windows 10/11 64-bit and an internet connection. Windows may show
+"Windows protected your PC" for `build.bat` because the zip came from another
+computer: click *More info* → *Run anyway*.
 
-1. finds Python,
-2. creates or reuses `packaging\.venv_build` and installs `packaging\requirements.txt`,
-3. runs PyInstaller with `finance_suite.spec`,
-4. runs `KiteLogin.exe --self-check` on the result and reports any FAIL lines,
-5. zips the folder to `packaging\FinanceSuite.zip`.
+Logs if something fails: `%LOCALAPPDATA%\FinanceSuite-build\pip.log` and
+`pyinstaller.log`. To force a completely fresh build, delete the
+`%LOCALAPPDATA%\FinanceSuite-build` folder.
 
 ## Install / update on a PC
 

@@ -75,7 +75,9 @@ Tests run against temporary copies of both databases and token files
 
 ## Build (Windows)
 
-**Combined app (recommended):** `packaging\build_app.bat` builds one folder with
+**Combined app (recommended):** on the Mac run `python3 tools/make_windows_zip.py`,
+copy the zip to Windows, unzip it and double-click **`build.bat`**. It installs
+Python if needed, downloads every dependency and builds one folder with
 `FinanceSuite.exe` (both screeners) and `KiteLogin.exe` (one daily login for
 both). See [packaging/BUILD_WINDOWS.md](packaging/BUILD_WINDOWS.md).
 
