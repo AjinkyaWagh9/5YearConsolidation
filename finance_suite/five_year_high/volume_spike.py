@@ -244,7 +244,7 @@ class PrevDayVolumeTracker(QObject):
             self._cache[symbol] = (times, cum_vols, date_str)
             self._failed_symbols.pop(symbol, None)
 
-        logger.info(
+        logger.debug(   # one per symbol: hundreds a session, too noisy for INFO
             f"Cached prev-day volume profile for {symbol} ({date_str}): "
             f"{len(times)} candles, total vol {total_vol:,.0f}"
         )

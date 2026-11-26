@@ -96,6 +96,7 @@ from .notes import (
     StrategyNotesModel, StrategyNotesProxyModel, NOTE_COLUMNS,
     export_strategy_notes_to_excel, _format_date, NotesCellDelegate
 )
+from ..core import logsetup
 from ..core.alerts import (
     start_parking_alert, stop_parking_alert,
     intensity_description,
@@ -141,34 +142,19 @@ def _setup_logging():
     If the log file cannot be opened we record *why* to CRASH_FILE instead of
     swallowing it into a nonexistent stderr — otherwise a logging failure makes
     the app look like it "just stopped writing logs" with no explanation."""
-    from logging.handlers import RotatingFileHandler
-
-    root = logging.getLogger()
-    root.setLevel(logging.INFO)
-    fmt = logging.Formatter("%(asctime)s [%(name)s] %(levelname)s: %(message)s")
-
-    # Rotating file handler — 2 MB per file, keep 3 backups.
-    try:
-        fh = RotatingFileHandler(
-            str(LOG_FILE), maxBytes=2_000_000, backupCount=3, encoding="utf-8",
-            delay=True,   # open on first write, not at construction
-        )
-        fh.setFormatter(fmt)
-        root.addHandler(fh)
-    except Exception as e:  # pragma: no cover — never let logging setup crash boot
+    # Shared setup (finance_suite/core/logsetup.py): rotating file capped at
+    # 2 MB x 3 backups, console only when a real stderr exists (a windowed
+    # .exe has none), chatty third-party loggers quietened, repeated errors
+    # collapsed. Inside the Finance Suite the shell has already configured
+    # routed logging for both apps, so this is skipped.
+    if logsetup.is_configured():
+        return
+    for path, e in logsetup.configure_app(LOG_FILE):  # never let logging setup crash boot
         _emergency_write(
             CRASH_FILE,
             f"\n===== logging setup failed {datetime.now():%Y-%m-%d %H:%M:%S} =====\n"
-            f"Could not open log file {LOG_FILE}: {e!r}\n",
+            f"Could not open log file {path}: {e!r}\n",
         )
-
-    # Console handler — only when a real stderr exists. A windowed PyInstaller
-    # build has sys.stderr is None; attaching a StreamHandler to it would raise
-    # on every log record.
-    if sys.stderr is not None:
-        ch = logging.StreamHandler()
-        ch.setFormatter(fmt)
-        root.addHandler(ch)
 
 
 def _enable_faulthandler():
@@ -229,6 +215,9 @@ def _install_excepthooks():
     threading.excepthook = _log_thread_exc
 
 
+# crash.txt / faulthandler.log are appended to directly; trim them at startup
+logsetup.cap_file(CRASH_FILE)
+logsetup.cap_file(FAULT_FILE)
 _setup_logging()
 _enable_faulthandler()
 _install_excepthooks()

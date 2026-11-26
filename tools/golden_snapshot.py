@@ -49,6 +49,7 @@ def snapshot_fyh(load, db_copy: Path) -> dict:
     os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
     config = load("config")
     config.CACHE_DB = db_copy                      # must precede db import
+    config.LOG_FILE = db_copy.parent / "5yearhigh.log"   # keep the live log untouched (main.py logs at import)
     db = load("db")
     cache_date = db._get_conn().execute(
         "SELECT cache_date FROM stock_cache GROUP BY cache_date ORDER BY COUNT(*) DESC LIMIT 1"
@@ -108,6 +109,7 @@ def main():
     args = ap.parse_args()
 
     tmp = Path(tempfile.mkdtemp(prefix="golden_"))
+    os.environ["FINANCE_SUITE_DATA_DIR"] = str(tmp / "suite")   # shared token file, never the live one
     db_copy = tmp / args.db.name
     shutil.copy2(args.db, db_copy)
     load = _loader(args.app, args.layout)

@@ -21,9 +21,10 @@ What the shell has to take care of because the windows are embedded:
   and the failed tab shows the error (full traceback in the log).
 * Background alerts — Consolidation only counts alerts in its header; when
   its tab is not visible the tab title shows the count, so they aren't missed.
-* Logging — 5YearHigh configures the root logger at import; Consolidation's
-  basicConfig would then be a no-op, so its screener.log handler is attached
-  here explicitly.
+* Logging — configured once, before either app is imported
+  (core/logsetup.py): each app keeps its own capped log file, Consolidation's
+  lines go only to screener.log, 5YearHigh's only to 5yearhigh.log, and the
+  shared core's to both.
 """
 
 from __future__ import annotations
@@ -139,27 +140,21 @@ def _make_5yearhigh() -> QMainWindow:
 
 
 def _make_consolidation() -> QMainWindow:
-    _attach_consolidation_log()
     from .consolidation.ui_main import MainWindow
     return MainWindow()
 
 
-def _attach_consolidation_log():
-    """Keep writing Consolidation's own screener.log, as when it runs standalone."""
-    from .consolidation.config import LOG_FILE
-    root = logging.getLogger()
-    if not root.handlers:
-        # 5YearHigh tab disabled: configure logging exactly as Consolidation does
-        from .consolidation.main import setup_logging
-        setup_logging()
+def configure_logging():
+    """Routed, capped logging for both apps. Must run before either app's
+    main module is imported (5YearHigh sets up logging at import time)."""
+    from .core import logsetup
+    from .five_year_high.config import LOG_FILE as FYH_LOG
+    from .consolidation.config import LOG_FILE as CON_LOG
+    if logsetup.is_configured():
         return
-    cons = logging.getLogger("consolidation")
-    if any(getattr(h, "baseFilename", None) == os.path.abspath(str(LOG_FILE)) for h in cons.handlers):
-        return
-    fh = logging.FileHandler(LOG_FILE, encoding="utf-8")
-    fh.setFormatter(logging.Formatter("%(asctime)s [%(levelname)s] (%(name)s) %(message)s"))
-    cons.addHandler(fh)
-    cons.setLevel(logging.INFO)
+    for path, e in logsetup.configure_suite(FYH_LOG, CON_LOG):
+        sys.stderr and print(f"Finance Suite: could not open log file {path}: {e!r}", file=sys.stderr)
+    logger.info(f"Finance Suite starting — logs: {FYH_LOG} and {CON_LOG}")
 
 
 DEFAULT_TABS = [
@@ -188,6 +183,7 @@ def main():
     # PassThrough DPI rounding — set before the QApplication exists (both apps did this)
     if hasattr(Qt, "HighDpiScaleFactorRoundingPolicy"):
         QApplication.setHighDpiScaleFactorRoundingPolicy(Qt.HighDpiScaleFactorRoundingPolicy.PassThrough)
+    configure_logging()
     app = QApplication.instance() or QApplication(sys.argv)
     app.setStyle("Fusion")               # 5YearHigh relies on Fusion for stylesheet fidelity on Windows
     app.setApplicationName("FinanceSuite")

@@ -49,6 +49,20 @@ opens just one tab. The standalone commands keep working.
 Running a file directly also works, e.g. `python finance_suite/five_year_high/__main__.py`
 or an IDE's "Run Python File" on `main.py` / `kite_login.py`.
 
+## Logs
+
+| File | What goes in it | Cap |
+|---|---|---|
+| `5YearHigh/data/5yearhigh.log` | 5YearHigh, the shared core, third-party libraries | 2 MB, rotated to `.1`–`.3` (8 MB max) |
+| `Consolidation/data/screener.log` | Consolidation and the shared core | 2 MB, rotated to `.1`–`.3` (8 MB max) |
+| `5YearHigh/data/crash.txt`, `faulthandler.log` | uncaught tracebacks and native crashes | trimmed at startup above 1 MB (one `.1` copy kept) |
+
+The frozen build writes the same files under `%APPDATA%`. HTTP request lines
+from `httpx` and the per-symbol volume-profile lines are no longer logged at
+INFO. An identical warning or error from the same logger is written once per
+5 minutes, and the next one carries the count of suppressed repeats. Setup
+lives in `finance_suite/core/logsetup.py`.
+
 ## Tests
 
 ```

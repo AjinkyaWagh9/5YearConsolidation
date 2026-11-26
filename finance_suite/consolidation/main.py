@@ -24,14 +24,12 @@ from .config import LOG_FILE
 from .ui_main import MainWindow
 
 def setup_logging():
-    handlers = [logging.FileHandler(LOG_FILE, encoding="utf-8")]
-    if sys.stdout is not None:
-        handlers.append(logging.StreamHandler(sys.stdout))
-    logging.basicConfig(
-        level=logging.INFO,
-        format="%(asctime)s [%(levelname)s] (%(name)s) %(message)s",
-        handlers=handlers,
-    )
+    """Capped rotating log (2 MB x 3 backups) via the shared suite setup.
+    Skipped when the Finance Suite shell has already configured logging."""
+    from ..core import logsetup
+    if logsetup.is_configured():
+        return
+    logsetup.configure_app(LOG_FILE)
 
 
 def main():
