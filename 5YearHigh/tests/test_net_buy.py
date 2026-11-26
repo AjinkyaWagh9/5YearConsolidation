@@ -2,14 +2,13 @@ import sys
 from pathlib import Path
 import pytest
 
-scripts_dir = Path(__file__).parent.parent / "Scripts"
-sys.path.insert(0, str(scripts_dir))
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))  # repo root -> finance_suite
 
-from db import (
+from finance_suite.five_year_high.db import (
     init_db, add_open_position, update_position_cost_tier, update_all_positions_cost_tier,
     get_open_positions, close_position, get_closed_positions, update_position_strategy
 )
-from positions import (
+from finance_suite.five_year_high.positions import (
     compute_position_metrics, compute_net_sell,
     OPEN_COLUMNS, CLOSED_COLUMNS, BUY_COST_RATES, SELL_COST_RATES,
     export_closed_to_xlsx, OpenPositionsModel
@@ -213,8 +212,8 @@ def test_model_quote_update_skips_editable_strategy_column():
 
 def test_open_positions_sorting():
     from PySide6.QtCore import QCoreApplication, Qt
-    from main import SLFilterProxyModel
-    from positions import ClosedPositionsModel
+    from finance_suite.five_year_high.main import SLFilterProxyModel
+    from finance_suite.five_year_high.positions import ClosedPositionsModel
     app = QCoreApplication.instance() or QCoreApplication([])
     init_db()
 
@@ -250,8 +249,8 @@ def test_open_positions_sorting():
 
 def test_closed_positions_sorting():
     from PySide6.QtCore import QCoreApplication, Qt
-    from main import ClosedPositionsProxyModel
-    from positions import ClosedPositionsModel
+    from finance_suite.five_year_high.main import ClosedPositionsProxyModel
+    from finance_suite.five_year_high.positions import ClosedPositionsModel
     app = QCoreApplication.instance() or QCoreApplication([])
     init_db()
 
@@ -282,8 +281,8 @@ def test_closed_positions_sorting():
 
 def test_closed_positions_remarks_editable_and_persistence():
     from PySide6.QtCore import QCoreApplication, Qt
-    from positions import ClosedPositionsModel, OPEN_COLUMNS, CLOSED_COLUMNS
-    from db import init_db, add_open_position, close_position, get_closed_positions
+    from finance_suite.five_year_high.positions import ClosedPositionsModel, OPEN_COLUMNS, CLOSED_COLUMNS
+    from finance_suite.five_year_high.db import init_db, add_open_position, close_position, get_closed_positions
 
     app = QCoreApplication.instance() or QCoreApplication([])
     init_db()
@@ -330,8 +329,8 @@ def test_closed_positions_remarks_editable_and_persistence():
 
 def test_closed_positions_remarks_sorting():
     from PySide6.QtCore import QCoreApplication, Qt
-    from main import ClosedPositionsProxyModel
-    from positions import ClosedPositionsModel, CLOSED_COLUMNS
+    from finance_suite.five_year_high.main import ClosedPositionsProxyModel
+    from finance_suite.five_year_high.positions import ClosedPositionsModel, CLOSED_COLUMNS
 
     app = QCoreApplication.instance() or QCoreApplication([])
     model = ClosedPositionsModel({"text": "#fff", "green": "#0f0", "red": "#f00", "muted": "#888"})

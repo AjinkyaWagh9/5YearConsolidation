@@ -23,13 +23,17 @@ logger = logging.getLogger("consolidation.config")
 # Priority: environment variables > local kite_secrets.py (git-ignored; copy
 # kite_secrets.example.py). PyInstaller bundles kite_secrets.py automatically.
 try:
-    import kite_secrets as _kite_secrets
+    from . import kite_secrets as _kite_secrets
 except ImportError:
     _kite_secrets = None
 KITE_API_KEY    = os.environ.get("KITE_API_KEY")    or getattr(_kite_secrets, "KITE_API_KEY",    "your_api_key_here")
 KITE_API_SECRET = os.environ.get("KITE_API_SECRET") or getattr(_kite_secrets, "KITE_API_SECRET", "your_api_secret_here")
 
 # ── Paths ────────────────────────────────────────────────────────────────────
+# Source checkout home for this app's data (repo/Consolidation). The code lives
+# in repo/finance_suite/consolidation, so this is no longer __file__-relative.
+APP_HOME = Path(__file__).resolve().parents[2] / "Consolidation"
+
 if getattr(sys, "frozen", False):
     _exe_dir = Path(sys.executable).parent
     if sys.platform == "win32":
@@ -59,11 +63,11 @@ if getattr(sys, "frozen", False):
             DAILY_DIR = cand
             break
 else:
-    DATA_DIR = Path(__file__).parent / "data"
+    DATA_DIR = APP_HOME / "data"
     DAILY_DIR = DATA_DIR / "Daily"
     # Fallback if parquet files are in data/ or root Daily/
     if not (DAILY_DIR.exists() and any(DAILY_DIR.glob("*.parquet"))):
-        for cand in [Path(__file__).parent / "Daily", DATA_DIR]:
+        for cand in [APP_HOME / "Daily", DATA_DIR]:
             if cand.is_dir() and (any(cand.glob("*_daily.parquet")) or any(cand.glob("*.parquet"))):
                 DAILY_DIR = cand
                 break

@@ -22,7 +22,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Optional
 
-from config import CACHE_DB, get_lookback_days
+from .config import CACHE_DB, get_lookback_days
 
 logger = logging.getLogger("5yearhigh.db")
 
@@ -330,7 +330,7 @@ def init_db():
 def _purge_excluded_instruments(conn: sqlite3.Connection):
     """Purge any legacy cached ETFs, Liquid/Overnight funds, and BEES from stock_cache."""
     try:
-        from config import is_liquidcase
+        from .config import is_liquidcase
         rows = conn.execute("SELECT DISTINCT symbol FROM stock_cache").fetchall()
         to_purge = [r["symbol"] for r in rows if is_liquidcase(r["symbol"])]
         if to_purge:

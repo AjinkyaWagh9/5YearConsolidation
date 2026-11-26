@@ -23,7 +23,7 @@ from typing import List, Dict, Optional, Tuple, Any
 import pandas as pd
 from PySide6.QtCore import QThread, Signal
 
-from config import (
+from .config import (
     KITE_API_KEY,
     KITE_HISTORICAL_RATE_LIMIT,
     KITE_WORKERS,
@@ -32,7 +32,7 @@ from config import (
     load_access_token,
     is_valid_nse_equity,
 )
-from db import (
+from .db import (
     init_db,
     save_stock_parquet,
     get_daily_parquet_files,
@@ -262,7 +262,7 @@ class CacheBuilderWorker(QThread):
         token_map: Dict[str, int] = {}
 
         # Fetch from SQLite instrument_map
-        from db import _db_pool
+        from .db import _db_pool
         with _db_pool.get() as conn:
             rows = conn.execute(
                 "SELECT symbol, inst_token FROM instrument_map WHERE exchange = 'NSE'"
@@ -277,7 +277,7 @@ class CacheBuilderWorker(QThread):
             try:
                 logger.info("Syncing active NSE instruments from Kite API...")
                 instruments = self.kite.instruments("NSE")
-                from db import save_instruments
+                from .db import save_instruments
                 save_instruments(instruments, "NSE")
                 set_meta("last_instrument_sync_date", today_str)
                 with _db_pool.get() as conn:

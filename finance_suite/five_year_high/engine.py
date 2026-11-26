@@ -11,7 +11,7 @@ Screening conditions:
 """
 
 from __future__ import annotations
-from db import get_cached, set_cached, init_db, get_tradingsymbols_for_scrip  # noqa: F811
+from .db import get_cached, set_cached, init_db, get_tradingsymbols_for_scrip  # noqa: F811
 import logging
 import threading
 import time
@@ -20,7 +20,7 @@ from typing import Optional
 
 import pandas as pd
 
-from config import (
+from .config import (
     FIVE_YEAR_DAYS,
     PROXIMITY_THRESHOLDS,
     get_min_traded_value,

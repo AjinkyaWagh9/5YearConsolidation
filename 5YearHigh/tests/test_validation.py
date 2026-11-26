@@ -24,7 +24,7 @@ from datetime import datetime
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
 
 from backtester import BacktestConfig, StrategyBacktester, Trade
-from validate import (
+from finance_suite.five_year_high.validate import (
     TRAIN_END_DATE,
     TEST_START_DATE,
     PortfolioConfig,

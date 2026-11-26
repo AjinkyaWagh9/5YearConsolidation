@@ -46,12 +46,12 @@ except Exception:
     Interval = None
 
 try:
-    from news_fetcher import NewsFetchWorker, HAS_HTTPX
+    from .news_fetcher import NewsFetchWorker, HAS_HTTPX
 except ImportError:
     HAS_HTTPX = False
     NewsFetchWorker = None
 
-from db import get_cached_filings, get_tradingsymbols_for_scrip
+from .db import get_cached_filings, get_tradingsymbols_for_scrip
 
 logger = logging.getLogger("5yearhigh.chart")
 
@@ -134,7 +134,7 @@ class ChartFetchWorker(QThread):
         user is logged in. Returns a DataFrame shaped like the yfinance path."""
         if self.kite is None:
             return None
-        from db import get_instrument_token
+        from .db import get_instrument_token
         token = get_instrument_token(self.symbol, self.exchange)
         if not token:
             return None
@@ -286,7 +286,7 @@ class ChartFetchWorker(QThread):
                 # 3. Try Kite for the 5Y high as a last resort.
                 if tv_5y_high is None and self.kite is not None:
                     try:
-                        from db import get_instrument_token
+                        from .db import get_instrument_token
                         token = get_instrument_token(self.symbol, self.exchange)
                         if token:
                             now = datetime.now()

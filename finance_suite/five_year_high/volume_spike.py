@@ -29,7 +29,7 @@ from typing import Optional
 
 from PySide6.QtCore import QObject, Signal
 
-from db import get_instrument_token
+from .db import get_instrument_token
 
 logger = logging.getLogger("5yearhigh.volume_spike")
 
@@ -196,7 +196,7 @@ class PrevDayVolumeTracker(QObject):
         from_date = to_date - timedelta(days=7)
 
         # Rate limiter wait (3 req/sec Kite limit)
-        from engine import _kite_rate_limiter
+        from .engine import _kite_rate_limiter
         _kite_rate_limiter.wait()
 
         records = self.kite.historical_data(

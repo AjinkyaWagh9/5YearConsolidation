@@ -27,14 +27,14 @@ from typing import Optional
 
 from PySide6.QtCore import QObject, Signal, QTimer
 
-from config import KITE_API_KEY, is_liquidcase
-from db import (
+from .config import KITE_API_KEY, is_liquidcase
+from .db import (
     get_all_cached_for_exchange,
     get_all_instrument_tokens,
     init_db,
     get_all_stocks_from_db,
 )
-from engine import check_proximity, check_volume
+from .engine import check_proximity, check_volume
 
 logger = logging.getLogger("5yearhigh.ticker")
 
@@ -115,7 +115,7 @@ class KiteTickerWorker(QObject):
             self._position_symbols = set(symbols)
             
             if self._ticker and self._running and new_symbols:
-                from db import get_all_instrument_tokens
+                from .db import get_all_instrument_tokens
                 exchanges = ["NSE", "BSE"] if self.exchange == "BOTH" else [self.exchange]
                 new_tokens_to_sub = []
                 for exch in exchanges:
@@ -139,7 +139,7 @@ class KiteTickerWorker(QObject):
         if precomputed_map:
             new_cache_map = dict(precomputed_map)
         else:
-            from db import recompute_cached_highs, get_all_cached_for_exchange
+            from .db import recompute_cached_highs, get_all_cached_for_exchange
             recompute_cached_highs(lookback_days)
             exchanges = ["NSE", "BSE"] if self.exchange == "BOTH" else [self.exchange]
             new_cache_map = {}
@@ -274,7 +274,7 @@ class KiteTickerWorker(QObject):
         for exch in exchanges:
             stocks = get_all_stocks_from_db(exch)
             if not stocks:
-                from stocks import NSE_STOCKS, BSE_STOCKS
+                from .stocks import NSE_STOCKS, BSE_STOCKS
                 stocks = NSE_STOCKS if exch == "NSE" else BSE_STOCKS
             cache     = get_all_cached_for_exchange(exch)
             if not cache:

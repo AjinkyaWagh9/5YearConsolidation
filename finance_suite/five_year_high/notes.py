@@ -16,7 +16,7 @@ from PySide6.QtCore import Qt, QAbstractTableModel, QModelIndex, QSortFilterProx
 from PySide6.QtGui import QColor, QFont
 from PySide6.QtWidgets import QStyledItemDelegate, QLineEdit
 
-from db import (
+from .db import (
     add_strategy_note, get_strategy_notes,
     update_strategy_note_field, delete_strategy_notes
 )

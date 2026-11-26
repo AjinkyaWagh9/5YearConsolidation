@@ -17,7 +17,7 @@ from pathlib import Path
 # Priority: environment variables > local kite_secrets.py (git-ignored; copy
 # kite_secrets.example.py). PyInstaller bundles kite_secrets.py automatically.
 try:
-    import kite_secrets as _kite_secrets
+    from . import kite_secrets as _kite_secrets
 except ImportError:
     _kite_secrets = None
 KITE_API_KEY    = os.environ.get("KITE_API_KEY")    or getattr(_kite_secrets, "KITE_API_KEY",    "your_api_key_here")
@@ -27,6 +27,10 @@ import shutil
 
 # ── Paths ────────────────────────────────────────────────────────────────────
 # When running from source, keep data alongside the project (./data).
+# Source checkout home for this app's data/assets (repo/5YearHigh). The code
+# lives in repo/finance_suite/five_year_high, so this is no longer __file__-relative.
+APP_HOME = Path(__file__).resolve().parents[2] / "5YearHigh"
+
 # When frozen by PyInstaller, the app may live in a read-only location
 # (e.g. Program Files), so store the DB / token / log in a per-user folder.
 if getattr(sys, "frozen", False):
@@ -38,7 +42,7 @@ if getattr(sys, "frozen", False):
         _base = Path.home() / ".5yearhigh"
     DATA_DIR = _base
 else:
-    DATA_DIR = Path(__file__).parent.parent / "data"
+    DATA_DIR = APP_HOME / "data"
 DATA_DIR.mkdir(parents=True, exist_ok=True)
 
 TOKEN_FILE   = DATA_DIR / "access_token.json"

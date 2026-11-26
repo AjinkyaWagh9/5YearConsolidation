@@ -27,9 +27,8 @@ logger = logging.getLogger("kite_login")
 
 # ── Import project config ────────────────────────────────────────────────────
 import sys
-sys.path.insert(0, str(Path(__file__).parent))
 
-from config import KITE_API_KEY, KITE_API_SECRET, save_access_token, is_configured
+from .config import KITE_API_KEY, KITE_API_SECRET, save_access_token, is_configured
 
 REDIRECT_HOST = "127.0.0.1"
 REDIRECT_PORT = 8080
@@ -134,7 +133,7 @@ def login():
     # Cache instruments for BOTH NSE and BSE
     print("\n  Caching instrument tokens (NSE + BSE)…")
     try:
-        from db import save_instruments, init_db
+        from .db import save_instruments, init_db
         init_db()
 
         nse_instruments = [i for i in kite.instruments("NSE") if i.get("instrument_type") == "eq"]

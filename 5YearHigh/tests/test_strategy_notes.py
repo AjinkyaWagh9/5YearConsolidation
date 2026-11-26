@@ -3,15 +3,14 @@ from pathlib import Path
 from datetime import datetime
 import pytest
 
-scripts_dir = Path(__file__).parent.parent / "Scripts"
-sys.path.insert(0, str(scripts_dir))
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))  # repo root -> finance_suite
 
 from PySide6.QtCore import QCoreApplication, Qt
-from db import (
+from finance_suite.five_year_high.db import (
     init_db, add_strategy_note, get_strategy_notes,
     update_strategy_note_field, delete_strategy_notes
 )
-from notes import (
+from finance_suite.five_year_high.notes import (
     StrategyNotesModel, StrategyNotesProxyModel, NOTE_COLUMNS,
     _format_date, export_strategy_notes_to_excel
 )

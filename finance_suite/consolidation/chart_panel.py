@@ -54,8 +54,8 @@ try:
 except ImportError:
     HAS_MPL = False
 
-from config import DAILY_DIR, DATA_DIR
-from db import load_all_historical_dfs
+from .config import DAILY_DIR, DATA_DIR
+from .db import load_all_historical_dfs
 
 logger = logging.getLogger("consolidation.chart")
 
@@ -127,7 +127,7 @@ class ChartDataLoaderWorker(QThread):
 
             # 1. First check in-memory cached DataFrames if already populated
             try:
-                from db import _in_memory_dfs, _dfs_lock
+                from .db import _in_memory_dfs, _dfs_lock
                 with _dfs_lock:
                     if _in_memory_dfs and clean_sym in _in_memory_dfs:
                         df = _in_memory_dfs[clean_sym].copy()

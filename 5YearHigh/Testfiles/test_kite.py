@@ -1,6 +1,5 @@
 import json
-import db
-
+from finance_suite.five_year_high import db
 def print_instrument_types():
     # If the user is logged in, their DB has instruments. 
     # But wait, db.py instrument_map doesn't save instrument_type.

@@ -14,7 +14,7 @@ from pathlib import Path
 
 from PySide6.QtCore import QThread, Signal
 
-from db import (
+from .db import (
     get_seen_bonus_keys,
     save_bonus_announcement,
     has_any_splits

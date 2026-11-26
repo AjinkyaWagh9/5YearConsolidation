@@ -15,16 +15,23 @@ import sys
 from pathlib import Path
 from PyInstaller.utils.hooks import collect_all, collect_data_files
 
-# Resolve project root and scripts directories whether run from root or 'Build files'
+# Resolve directories whether run from 5YearHigh/ or 5YearHigh/Build files/.
+#   ROOT_DIR    = repo/5YearHigh                     (assets, data)
+#   REPO_DIR    = repo                               (finance_suite package, launchers)
+#   SCRIPTS_DIR = repo/finance_suite/five_year_high  (app source)
 _spec_dir = Path(globals().get("SPECPATH", os.getcwd())).resolve()
-if (_spec_dir / "Scripts").is_dir():
+if (_spec_dir / "Build files").is_dir():
     ROOT_DIR = _spec_dir
-elif (_spec_dir.parent / "Scripts").is_dir():
+elif (_spec_dir.parent / "Build files").is_dir():
     ROOT_DIR = _spec_dir.parent
 else:
     ROOT_DIR = _spec_dir
 
-SCRIPTS_DIR = ROOT_DIR / "Scripts"
+REPO_DIR    = ROOT_DIR.parent
+SCRIPTS_DIR = REPO_DIR / "finance_suite" / "five_year_high"
+LAUNCHERS   = REPO_DIR / "launchers"
+if not SCRIPTS_DIR.is_dir():
+    raise SystemExit(f"finance_suite package not found at {SCRIPTS_DIR}")
 
 datas, binaries, hiddenimports = [], [], []
 
@@ -68,23 +75,26 @@ hiddenimports += [
     "winsound",
     "matplotlib.backends.backend_qtagg",
     "matplotlib.backends.backend_qt",
-    "news_fetcher",
-    "bonus_tracker",
-    "chart_panel",
-    "engine",
-    "positions",
-    "db",
-    "stocks",
-    "ticker",
-    "targets",
-    "alerts",
-    "config",
-    "cache",
-    "cache_builder",
+    "finance_suite.five_year_high.news_fetcher",
+    "finance_suite.five_year_high.bonus_tracker",
+    "finance_suite.five_year_high.chart_panel",
+    "finance_suite.five_year_high.engine",
+    "finance_suite.five_year_high.positions",
+    "finance_suite.five_year_high.db",
+    "finance_suite.five_year_high.stocks",
+    "finance_suite.five_year_high.ticker",
+    "finance_suite.five_year_high.targets",
+    "finance_suite.five_year_high.alerts",
+    "finance_suite.five_year_high.config",
+    "finance_suite.five_year_high.cache",
+    "finance_suite.five_year_high.cache_builder",
     "plyer.platforms.win.notification",
-    "validate",
-    "volume_spike",
-    "notes",
+    "finance_suite.five_year_high.kite_secrets",
+    "finance_suite.five_year_high.kite_login",
+    "finance_suite.five_year_high.main",
+    "finance_suite.five_year_high.validate",
+    "finance_suite.five_year_high.volume_spike",
+    "finance_suite.five_year_high.notes",
 ]
 
 # Prevent UPX from corrupting critical Qt6 and VC++ runtime libraries
@@ -110,8 +120,8 @@ for candidate in (ROOT_DIR / "icon.ico", _spec_dir / "icon.ico", SCRIPTS_DIR / "
 block_cipher = None
 
 a = Analysis(
-    [str(SCRIPTS_DIR / "main.py")],
-    pathex=[str(SCRIPTS_DIR), str(ROOT_DIR)],
+    [str(LAUNCHERS / "run_5yearhigh.py")],
+    pathex=[str(REPO_DIR)],
     binaries=binaries,
     datas=datas,
     hiddenimports=hiddenimports,
@@ -152,8 +162,8 @@ exe = EXE(
 )
 
 a_login = Analysis(
-    [str(SCRIPTS_DIR / "kite_login.py")],
-    pathex=[str(SCRIPTS_DIR), str(ROOT_DIR)],
+    [str(LAUNCHERS / "run_5yearhigh_login.py")],
+    pathex=[str(REPO_DIR)],
     binaries=binaries,
     datas=datas,
     hiddenimports=hiddenimports,

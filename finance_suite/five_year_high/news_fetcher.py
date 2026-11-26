@@ -14,7 +14,7 @@ from urllib.error import HTTPError, URLError
 
 from PySide6.QtCore import QThread, Signal
 
-from db import save_filings, close_thread_conn
+from .db import save_filings, close_thread_conn
 
 logger = logging.getLogger("5yearhigh.news")
 

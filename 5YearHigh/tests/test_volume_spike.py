@@ -4,9 +4,9 @@ from unittest.mock import MagicMock, patch
 
 import sys
 from pathlib import Path
-sys.path.insert(0, str(Path(__file__).parent.parent / "Scripts"))
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))  # repo root -> finance_suite
 
-from volume_spike import PrevDayVolumeTracker
+from finance_suite.five_year_high.volume_spike import PrevDayVolumeTracker
 
 
 class TestVolumeSpikeTracker(unittest.TestCase):
@@ -90,7 +90,7 @@ class TestVolumeSpikeTracker(unittest.TestCase):
         mock_kite.historical_data.return_value = mock_records
         self.tracker.set_kite_session(mock_kite)
 
-        with patch("volume_spike.get_instrument_token", return_value=12345):
+        with patch("finance_suite.five_year_high.volume_spike.get_instrument_token", return_value=12345):
             self.tracker._fetch_and_cache("TCS", "NSE", today_vol=15000.0)
 
         self.assertTrue(self.tracker.has_symbol("TCS"))
@@ -111,7 +111,7 @@ class TestStockTableModelVolumeSpike(unittest.TestCase):
         cls.app = QApplication.instance() or QApplication([])
 
     def test_model_columns_and_data(self):
-        from main import StockTableModel, COLUMNS, VOL_SPIKE_COL
+        from finance_suite.five_year_high.main import StockTableModel, COLUMNS, VOL_SPIKE_COL
         from PySide6.QtCore import Qt
 
         self.assertIn("Vol Spike %", COLUMNS)
@@ -172,24 +172,24 @@ class TestVolumeSpikeFilter(unittest.TestCase):
         }
 
     def setUp(self):
-        import config
+        from finance_suite.five_year_high import config
         config.set_vol_spike_filter_enabled(False)
         config.set_min_vol_spike_pct(30.0)
 
     def tearDown(self):
-        import config
+        from finance_suite.five_year_high import config
         config.set_vol_spike_filter_enabled(False)
 
     def test_filter_off_shows_all(self):
-        from main import StockTableModel
+        from finance_suite.five_year_high.main import StockTableModel
         m = StockTableModel()
         m.append_row(self._make_row("A", spike=None))
         m.append_row(self._make_row("B", spike=5.0))
         self.assertEqual(m.rowCount(), 2)  # spike ignored when filter off
 
     def test_filter_on_hides_pending_and_below(self):
-        import config
-        from main import StockTableModel
+        from finance_suite.five_year_high import config
+        from finance_suite.five_year_high.main import StockTableModel
         config.set_vol_spike_filter_enabled(True)
         m = StockTableModel()
         m.append_row(self._make_row("PENDING", spike=None))  # unknown -> hidden
@@ -199,8 +199,8 @@ class TestVolumeSpikeFilter(unittest.TestCase):
         self.assertEqual(m.all_rows().__len__(), 3)           # all tracked in backing list
 
     def test_async_spike_arrival_reveals_row(self):
-        import config
-        from main import StockTableModel
+        from finance_suite.five_year_high import config
+        from finance_suite.five_year_high.main import StockTableModel
         config.set_vol_spike_filter_enabled(True)
         m = StockTableModel()
         m.append_row(self._make_row("X", spike=None))
@@ -209,8 +209,8 @@ class TestVolumeSpikeFilter(unittest.TestCase):
         self.assertEqual(m.rowCount(), 1)                     # now visible
 
     def test_spike_drop_hides_row(self):
-        import config
-        from main import StockTableModel
+        from finance_suite.five_year_high import config
+        from finance_suite.five_year_high.main import StockTableModel
         config.set_vol_spike_filter_enabled(True)
         m = StockTableModel()
         m.append_row(self._make_row("Y", spike=80.0))

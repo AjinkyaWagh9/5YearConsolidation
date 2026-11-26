@@ -23,7 +23,7 @@ from pathlib import Path
 from typing import Dict, List, Optional, Tuple, Any
 import pandas as pd
 
-from config import CACHE_DB, DAILY_DIR, DATA_DIR, is_valid_nse_equity
+from .config import CACHE_DB, DAILY_DIR, DATA_DIR, is_valid_nse_equity
 from concurrent.futures import ThreadPoolExecutor
 
 logger = logging.getLogger("consolidation.db")

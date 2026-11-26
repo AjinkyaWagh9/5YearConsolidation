@@ -5,13 +5,12 @@ from datetime import datetime, timedelta
 import pandas as pd
 import pytest
 
-# Add Scripts dir to sys.path
-scripts_dir = Path(__file__).parent.parent / "Scripts"
-sys.path.insert(0, str(scripts_dir))
+# Make the finance_suite package importable
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))  # repo root -> finance_suite
 
-from config import get_lookback_days, set_lookback_days, DEFAULT_LOOKBACK_DAYS
-from engine import compute_metrics, check_proximity
-from db import (
+from finance_suite.five_year_high.config import get_lookback_days, set_lookback_days, DEFAULT_LOOKBACK_DAYS
+from finance_suite.five_year_high.engine import compute_metrics, check_proximity
+from finance_suite.five_year_high.db import (
     init_db, bulk_save_stock_history, recompute_cached_highs,
     get_cached, get_all_cached_for_exchange
 )

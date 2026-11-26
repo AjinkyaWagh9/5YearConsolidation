@@ -7,7 +7,7 @@ import numpy as np
 import pandas as pd
 from datetime import datetime, timedelta
 
-from engine import evaluate_base_candidate, update_candidate_live
+from finance_suite.consolidation.engine import evaluate_base_candidate, update_candidate_live
 
 
 class TestConsolidationEngine(unittest.TestCase):
@@ -202,7 +202,7 @@ class TestConsolidationEngine(unittest.TestCase):
         self.assertIsNone(res_fail)
 
     def test_turnover_parser(self):
-        from ui_main import parse_turnover_input
+        from finance_suite.consolidation.ui_main import parse_turnover_input
         self.assertEqual(parse_turnover_input("1 Cr"), 10_000_000.0)
         self.assertEqual(parse_turnover_input("2.5 cr"), 25_000_000.0)
         self.assertEqual(parse_turnover_input("50L"), 5_000_000.0)

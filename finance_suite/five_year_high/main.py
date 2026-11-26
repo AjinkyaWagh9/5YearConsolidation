@@ -47,7 +47,8 @@ from PySide6.QtWidgets import (
     QDateEdit, QCalendarWidget, QScrollBar,
 )
 
-from config import (
+from .config import (
+    APP_HOME,
     KITE_API_KEY, KITE_API_SECRET, SCAN_WORKERS, LOG_FILE,
     load_access_token, save_access_token, is_configured,
     get_min_traded_value, set_min_traded_value,
@@ -57,7 +58,7 @@ from config import (
     get_above_high_filter_enabled, set_above_high_filter_enabled,
     is_liquidcase,
 )
-from db import (
+from .db import (
     init_db, get_cached, set_cached,
     get_cache_coverage, get_db_stats, get_build_history,
     get_all_cached_for_exchange, get_all_instrument_tokens,
@@ -66,13 +67,13 @@ from db import (
     get_all_bonus_announcements, save_bonus_announcement,
     recompute_cached_highs,
 )
-from engine import (
+from .engine import (
     KiteProvider, YFinanceProvider, screen_stock,
     check_proximity, check_volume, compute_metrics,
 )
-from cache_builder import CacheBuilderWorker
-from ticker import KiteTickerWorker
-from positions import (
+from .cache_builder import CacheBuilderWorker
+from .ticker import KiteTickerWorker
+from .positions import (
     compute_position_metrics, OpenPositionsModel,
     add_open_position, close_position, delete_open_position,
     update_position_high, update_position_custom_sl, update_position_target, clear_custom_sl,
@@ -80,19 +81,19 @@ from positions import (
     CLOSED_COLUMNS, compute_net_sell, _STRATEGY_LABELS,
     ClosedPositionsModel, export_closed_to_xlsx
 )
-from targets import TargetsProxyModel, TARGET_COLUMNS, TARGET_CLOSE_COL, TARGET_DELETE_COL
-from notes import (
+from .targets import TargetsProxyModel, TARGET_COLUMNS, TARGET_CLOSE_COL, TARGET_DELETE_COL
+from .notes import (
     StrategyNotesModel, StrategyNotesProxyModel, NOTE_COLUMNS,
     export_strategy_notes_to_excel, _format_date, NotesCellDelegate
 )
-from alerts import (
+from .alerts import (
     start_parking_alert, stop_parking_alert,
     intensity_description,
 )
-from stocks import NSE_STOCKS, BSE_STOCKS
-from chart_panel import StockChartPanel
-from bonus_tracker import BonusTrackerWorker
-from volume_spike import PrevDayVolumeTracker
+from .stocks import NSE_STOCKS, BSE_STOCKS
+from .chart_panel import StockChartPanel
+from .bonus_tracker import BonusTrackerWorker
+from .volume_spike import PrevDayVolumeTracker
 from PySide6.QtGui import QDesktopServices
 from PySide6.QtCore import QUrl
 
@@ -274,6 +275,7 @@ def resource_path(relative_path):
     script_dir = os.path.dirname(os.path.abspath(__file__))
     candidates.append(os.path.join(script_dir, relative_path))
     candidates.append(os.path.join(os.path.dirname(script_dir), relative_path))
+    candidates.append(os.path.join(str(APP_HOME), relative_path))
     # 4. Current working directory
     candidates.append(os.path.join(os.getcwd(), relative_path))
 
@@ -1019,7 +1021,7 @@ class StockTableModel(QAbstractTableModel):
 
     def reapply_lookback(self, recomputed_map: dict[str, dict]):
         """Update period high, proximity, and diff_pct for all rows in the model."""
-        from engine import check_proximity
+        from .engine import check_proximity
         for row in self._all:
             sym = row["symbol"]
             if sym in recomputed_map:
@@ -2503,13 +2505,13 @@ class MainWindow(QMainWindow):
     def _update_completer(self):
         """Update the manual symbol entry completer with all symbols from the instrument map."""
         try:
-            from db import get_all_stocks_from_db
+            from .db import get_all_stocks_from_db
             nse_stocks = get_all_stocks_from_db("NSE")
             bse_stocks = get_all_stocks_from_db("BSE")
             all_syms = sorted(list(set(s[0] for s in nse_stocks) | set(s[0] for s in bse_stocks)))
             
             if not all_syms:
-                from stocks import NSE_STOCKS, BSE_STOCKS
+                from .stocks import NSE_STOCKS, BSE_STOCKS
                 all_syms = sorted(list(set(s[0] for s in NSE_STOCKS) | set(s[0] for s in BSE_STOCKS)))
             
             self._completer = QCompleter(all_syms)
@@ -3393,7 +3395,7 @@ class MainWindow(QMainWindow):
             self._pos_model.set_target_at(row, None)
 
     def _on_targets_click(self, index: QModelIndex):
-        from targets import TARGET_CLOSE_COL, TARGET_DELETE_COL
+        from .targets import TARGET_CLOSE_COL, TARGET_DELETE_COL
         col = index.column()
         if col not in (TARGET_CLOSE_COL, TARGET_DELETE_COL):
             return
@@ -3988,7 +3990,7 @@ class MainWindow(QMainWindow):
                 return
 
         # Ensure instrument tokens exist
-        from db import _get_conn as _db_conn
+        from .db import _get_conn as _db_conn
         with _db_conn() as conn:
             count = conn.execute(
                 "SELECT COUNT(*) as n FROM instrument_map"
@@ -4130,19 +4132,19 @@ class MainWindow(QMainWindow):
             try:
                 exchanges = ["NSE", "BSE"] if exchange == "BOTH" else [exchange]
                 for exch in exchanges:
-                    from db import get_all_cached_for_exchange
+                    from .db import get_all_cached_for_exchange
                     cache_map   = get_all_cached_for_exchange(exch)
                     if not cache_map:
                         continue
 
                     stocks = get_all_stocks_from_db(exch)
                     if not stocks:
-                        from stocks import NSE_STOCKS, BSE_STOCKS
+                        from .stocks import NSE_STOCKS, BSE_STOCKS
                         stocks = NSE_STOCKS if exch == "NSE" else BSE_STOCKS
                     company_map = {s: co for s, co in stocks}
 
                     if self._kite_session:
-                        from engine import KiteProvider
+                        from .engine import KiteProvider
                         provider  = KiteProvider(self._kite_session)
                         sym_list  = list(cache_map.keys())
                         quote_map = provider.fetch_quotes(exch, sym_list)
@@ -4338,7 +4340,7 @@ class MainWindow(QMainWindow):
         Checks if BSE instruments are in the new scrip-code format.
         Re-caches if missing or in old tradingsymbol format.
         """
-        from db import _get_conn
+        from .db import _get_conn
         with _get_conn() as conn:
             total = conn.execute(
                 "SELECT COUNT(*) as n FROM instrument_map"
@@ -4404,7 +4406,7 @@ class MainWindow(QMainWindow):
 # =============================================================================
 def main():
     import os
-    from config import LOG_FILE
+    from .config import LOG_FILE
 
     # 1. High-DPI scaling: Set PassThrough rounding policy before creating QApplication
     # This ensures fractional scaling (125%, 150%) on Windows laptops displays sharp fonts and borders.

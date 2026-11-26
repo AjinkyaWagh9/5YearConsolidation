@@ -25,8 +25,8 @@ from typing import Optional
 import pandas as pd
 from PySide6.QtCore import QThread, Signal
 
-from config import FIVE_YEAR_DAYS, SCAN_WORKERS, get_lookback_days
-from db import (
+from .config import FIVE_YEAR_DAYS, SCAN_WORKERS, get_lookback_days
+from .db import (
     get_cached, bulk_set_cached, bulk_save_stock_history, set_meta,
     log_build_start, log_build_finish,
     force_clear_cache, get_cache_coverage,
@@ -211,7 +211,7 @@ class CacheBuilderWorker(QThread):
     def run(self):
         init_db()  # Ensure schema exists in this thread's connection
 
-        from stocks import NSE_STOCKS, BSE_STOCKS
+        from .stocks import NSE_STOCKS, BSE_STOCKS
         stocks = NSE_STOCKS if self.exchange == "NSE" else BSE_STOCKS
         total  = len(stocks)
 

@@ -22,7 +22,8 @@ from typing import Optional, List, Dict, Tuple, Any
 import pandas as pd
 import numpy as np
 
-_test_dir = str(Path(__file__).resolve().parent.parent / "tests")
+from .config import APP_HOME
+_test_dir = str(APP_HOME / "tests")
 if _test_dir not in sys.path:
     sys.path.insert(0, _test_dir)
 

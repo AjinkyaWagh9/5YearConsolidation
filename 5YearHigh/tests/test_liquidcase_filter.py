@@ -2,12 +2,11 @@ import sys
 from pathlib import Path
 import pytest
 
-scripts_dir = Path(__file__).parent.parent / "Scripts"
-sys.path.insert(0, str(scripts_dir))
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))  # repo root -> finance_suite
 
-from config import is_liquidcase
-from engine import screen_stock
-from main import screen_from_cache, StockTableModel
+from finance_suite.five_year_high.config import is_liquidcase
+from finance_suite.five_year_high.engine import screen_stock
+from finance_suite.five_year_high.main import screen_from_cache, StockTableModel
 
 
 def test_is_liquidcase_detection():

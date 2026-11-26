@@ -59,7 +59,7 @@ from PySide6.QtWidgets import (
     QTextEdit,
 )
 
-from config import (
+from .config import (
     LOOKBACK_OPTIONS,
     DEFAULT_LOOKBACK_BARS,
     DROP_PCT_OPTIONS,
@@ -78,7 +78,7 @@ from config import (
     load_access_token,
     is_configured,
 )
-from db import (
+from .db import (
     init_db,
     load_all_historical_dfs,
     get_cached_symbols_count,
@@ -86,10 +86,10 @@ from db import (
     set_meta,
     get_cache_date_summary,
 )
-from engine import evaluate_base_candidate, update_candidate_live
-from cache_builder import CacheBuilderWorker
-from ticker import ConsolidationTickerWorker, FallenGiantsTickerWorker
-from chart_panel import StockChartPanel
+from .engine import evaluate_base_candidate, update_candidate_live
+from .cache_builder import CacheBuilderWorker
+from .ticker import ConsolidationTickerWorker, FallenGiantsTickerWorker
+from .chart_panel import StockChartPanel
 
 logger = logging.getLogger("consolidation.ui")
 
@@ -187,8 +187,8 @@ class KiteAuthWorker(QThread):
     def run(self):
         try:
             from kiteconnect import KiteConnect
-            from config import KITE_API_KEY, save_access_token
-            from db import save_instruments, get_instrument_tokens, init_db
+            from .config import KITE_API_KEY, save_access_token
+            from .db import save_instruments, get_instrument_tokens, init_db
 
             kite = KiteConnect(api_key=KITE_API_KEY)
             kite.set_access_token(self.token)
@@ -209,7 +209,7 @@ class KiteAuthWorker(QThread):
             save_access_token(self.token)
 
             init_db()
-            from db import get_meta, set_meta
+            from .db import get_meta, set_meta
             from datetime import datetime
             today_str = datetime.now().strftime("%Y-%m-%d")
             last_sync = get_meta("last_instrument_sync_date")

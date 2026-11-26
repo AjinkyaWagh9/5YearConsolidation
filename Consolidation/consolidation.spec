@@ -18,8 +18,14 @@ from pathlib import Path
 from PyInstaller.utils.hooks import collect_all, collect_data_files
 
 # Resolve project root whether run from project root or subfolder
+#   ROOT_DIR = repo/Consolidation                 (data, build scripts)
+#   REPO_DIR = repo                               (finance_suite package, launchers)
 _spec_dir = Path(globals().get("SPECPATH", os.getcwd())).resolve()
 ROOT_DIR = _spec_dir
+REPO_DIR = ROOT_DIR.parent
+LAUNCHERS = REPO_DIR / "launchers"
+if not (REPO_DIR / "finance_suite" / "consolidation").is_dir():
+    raise SystemExit(f"finance_suite package not found under {REPO_DIR}")
 
 datas, binaries, hiddenimports = [], [], []
 
@@ -71,15 +77,18 @@ hiddenimports += [
     "matplotlib.ticker",
     "matplotlib.colors",
     "matplotlib.patches",
-    "config",
-    "db",
-    "engine",
-    "ticker",
-    "alerts",
-    "cache",
-    "cache_builder",
-    "chart_panel",
-    "ui_main",
+    "finance_suite.consolidation.config",
+    "finance_suite.consolidation.db",
+    "finance_suite.consolidation.engine",
+    "finance_suite.consolidation.ticker",
+    "finance_suite.consolidation.alerts",
+    "finance_suite.consolidation.cache",
+    "finance_suite.consolidation.cache_builder",
+    "finance_suite.consolidation.chart_panel",
+    "finance_suite.consolidation.ui_main",
+    "finance_suite.consolidation.main",
+    "finance_suite.consolidation.kite_login",
+    "finance_suite.consolidation.kite_secrets",
 ]
 
 # Optional icon candidate
@@ -95,8 +104,8 @@ block_cipher = None
 # 1. Main Screener Application (Windowed GUI)
 # =============================================================================
 a_main = Analysis(
-    [str(ROOT_DIR / "main.py")],
-    pathex=[str(ROOT_DIR)],
+    [str(LAUNCHERS / "run_consolidation.py")],
+    pathex=[str(REPO_DIR)],
     binaries=binaries,
     datas=datas,
     hiddenimports=hiddenimports,
@@ -134,8 +143,8 @@ exe_main = EXE(
 # 2. Kite Connect Auth Helper (Console CLI)
 # =============================================================================
 a_login = Analysis(
-    [str(ROOT_DIR / "kite_login.py")],
-    pathex=[str(ROOT_DIR)],
+    [str(LAUNCHERS / "run_consolidation_login.py")],
+    pathex=[str(REPO_DIR)],
     binaries=binaries,
     datas=datas,
     hiddenimports=hiddenimports,

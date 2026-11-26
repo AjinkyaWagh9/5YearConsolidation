@@ -28,7 +28,7 @@ from typing import Optional
 from PySide6.QtCore import Qt, QAbstractTableModel, QModelIndex, Signal
 from PySide6.QtGui import QColor, QFont
 
-from db import (
+from .db import (
     add_open_position, get_open_positions, update_position_high,
     close_position, get_closed_positions, get_cached, get_cached_batch,
     delete_closed_positions, delete_open_position,
@@ -651,7 +651,7 @@ class OpenPositionsModel(QAbstractTableModel):
                 return False
                 
             pos["buy_price"] = price
-            from db import update_position_buy_price
+            from .db import update_position_buy_price
             update_position_buy_price(pos["id"], price)
 
             pos.update(compute_position_metrics(pos, pos.get("cmp", 0.0)))
@@ -717,7 +717,7 @@ class OpenPositionsModel(QAbstractTableModel):
         pos = self._rows[row_idx]
         pos["sl_strategy"] = strategy
         
-        from db import update_position_sl_strategy, update_position_sl_pct, update_position_custom_sl
+        from .db import update_position_sl_strategy, update_position_sl_pct, update_position_custom_sl
         update_position_sl_strategy(pos["id"], strategy)
         
         if strategy == 1:
@@ -731,7 +731,7 @@ class OpenPositionsModel(QAbstractTableModel):
             # If switching to trail (0), clear custom SL so it doesn't linger
             if strategy == 0:
                 pos["custom_sl_price"] = None
-                from db import clear_custom_sl
+                from .db import clear_custom_sl
                 clear_custom_sl(pos["id"])
                 
         pos.update(compute_position_metrics(pos, pos.get("cmp", 0.0)))
@@ -746,7 +746,7 @@ class OpenPositionsModel(QAbstractTableModel):
             return False
         pos = self._rows[row_idx]
         pos["cost_tier"] = cost_tier
-        from db import update_position_cost_tier
+        from .db import update_position_cost_tier
         update_position_cost_tier(pos["id"], cost_tier)
         pos.update(compute_position_metrics(pos, pos.get("cmp", 0.0)))
         tl = self.index(row_idx, 0)
@@ -756,7 +756,7 @@ class OpenPositionsModel(QAbstractTableModel):
 
     def set_all_cost_tier(self, cost_tier: str) -> bool:
         """Set the cost tier ('0.10%' or '0.20%') for all open positions and recalculate metrics."""
-        from db import update_all_positions_cost_tier
+        from .db import update_all_positions_cost_tier
         update_all_positions_cost_tier(cost_tier)
         for pos in self._rows:
             pos["cost_tier"] = cost_tier
@@ -955,13 +955,13 @@ class ClosedPositionsModel(QAbstractTableModel):
                 return False
             pos["close_price"] = price
             pos["pnl"] = (price - pos["buy_price"]) * pos["qty"]
-            from db import update_closed_position_price
+            from .db import update_closed_position_price
             update_closed_position_price(pos["id"], price, pos["pnl"])
 
         elif col_name == "Remarks":
             note = str(value).strip()
             pos["strategy_note"] = note
-            from db import update_strategy_note
+            from .db import update_strategy_note
             update_strategy_note(pos["id"], note)
 
         else:

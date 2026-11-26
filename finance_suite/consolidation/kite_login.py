@@ -27,9 +27,8 @@ logger = logging.getLogger("kite_login")
 
 # ── Import project config ────────────────────────────────────────────────────
 import sys
-sys.path.insert(0, str(Path(__file__).parent))
 
-from config import KITE_API_KEY, KITE_API_SECRET, save_access_token, is_configured
+from .config import KITE_API_KEY, KITE_API_SECRET, save_access_token, is_configured
 
 REDIRECT_HOST = "127.0.0.1"
 REDIRECT_PORT = 8080
@@ -134,12 +133,12 @@ def login():
     # Cache instruments for NSE Equities
     print("\n  Caching genuine NSE equity instrument tokens…")
     try:
-        from db import save_instruments, init_db
+        from .db import save_instruments, init_db
         init_db()
 
         nse_instruments = kite.instruments("NSE")
         save_instruments(nse_instruments, "NSE")
-        from db import _db_pool
+        from .db import _db_pool
         with _db_pool.get() as conn:
             cnt = conn.execute("SELECT count(*) FROM instrument_map WHERE exchange = 'NSE'").fetchone()[0]
         print(f"  ✅ NSE Equities: {cnt:,} genuine stocks cached")

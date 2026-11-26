@@ -18,7 +18,7 @@ import time
 import logging
 from typing import Optional
 
-from config import (
+from .config import (
     BEEP_BASE_FREQ,
     BEEP_MAX_FREQ,
     BEEP_BASE_INTERVAL,

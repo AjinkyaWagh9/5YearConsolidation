@@ -1,10 +1,10 @@
 import unittest
 import sys
 from pathlib import Path
-sys.path.insert(0, str(Path(__file__).parent.parent / "Scripts"))
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))  # repo root -> finance_suite
 
-import config
-from main import StockTableModel, Sidebar
+from finance_suite.five_year_high import config
+from finance_suite.five_year_high.main import StockTableModel, Sidebar
 
 
 class TestAboveHighFilter(unittest.TestCase):

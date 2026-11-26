@@ -19,9 +19,9 @@ import time
 from typing import Dict, List, Optional, Any, Set
 from PySide6.QtCore import QObject, Signal, QTimer
 
-from config import KITE_API_KEY, TICK_BATCH_MS, PROXIMITY_ALERT_PCT
-from db import get_instrument_tokens, init_db
-from engine import update_candidate_live
+from .config import KITE_API_KEY, TICK_BATCH_MS, PROXIMITY_ALERT_PCT
+from .db import get_instrument_tokens, init_db
+from .engine import update_candidate_live
 
 logger = logging.getLogger("consolidation.ticker")
 

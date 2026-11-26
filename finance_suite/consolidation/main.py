@@ -10,8 +10,8 @@ from pathlib import Path
 from PySide6.QtWidgets import QApplication
 from PySide6.QtCore import Qt
 
-from config import LOG_FILE
-from ui_main import MainWindow
+from .config import LOG_FILE
+from .ui_main import MainWindow
 
 def setup_logging():
     handlers = [logging.FileHandler(LOG_FILE, encoding="utf-8")]
