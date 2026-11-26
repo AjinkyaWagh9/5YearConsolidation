@@ -80,8 +80,12 @@ class ConsolidationTickerWorker(QObject):
         self._batch_timer.timeout.connect(self._process_batch)
 
     def set_kite_session(self, kite_session):
-        """Update KiteConnect session object."""
+        """Update KiteConnect session object. If the shared socket is already
+        open with an older token, it switches to this session's token."""
         self.kite = kite_session
+        token = getattr(kite_session, "access_token", None)
+        if self._started and token:
+            self.hub.set_access_token(token)
 
     def subscribe_candidates(self, candidates: List[Dict[str, Any]]):
         """
@@ -140,6 +144,9 @@ class ConsolidationTickerWorker(QObject):
         self._ensure_registered()
 
         if self._started or self.hub.is_started:
+            # Joining an open socket: if our session has today's newer token,
+            # switch the shared socket to it (no-op if same or older).
+            self.hub.set_access_token(getattr(self.kite, "access_token", None))
             self._started = True
             if not self._push_subscriptions():
                 logger.error(f"Re-subscribe on existing ticker failed: {self.hub.last_error}")

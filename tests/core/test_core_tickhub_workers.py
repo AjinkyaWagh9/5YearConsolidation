@@ -161,3 +161,51 @@ def test_disconnected_worker_stays_quiet_on_network_reconnect(hub):
     sig.clear()
     _sock().sim_drop(); _sock().sim_connect()
     assert not [s for s in sig if s[1] == "CONNECTED" or "Live" in s[1]]
+
+
+# ── new daily token mid-session reaches the shared socket ─────────────────────
+def _rot(hub):
+    hub._call_in_reactor = lambda fn: (fn(), True)[1]
+    hub._is_current_token = lambda t: t != "STALE"
+    return hub
+
+
+def test_5yearhigh_paste_switches_the_socket_for_both_apps(hub):
+    _rot(hub)
+    fyh, con = _fyh(hub), _con(hub)
+    fyh.connect(); _sock().sim_connect()
+    con.connect(); con.subscribe_candidates(_candidates())
+    fyh.set_kite_session(SimpleNamespace(access_token="TODAY"))      # pasted in 5YearHigh
+    new = FakeKiteTicker.instances[-1]
+    assert new.access_token == "TODAY" and FakeKiteTicker.instances[0].closed
+    new.sim_connect()
+    assert new.server == {1: MODE_QUOTE, 2: MODE_QUOTE, 3: MODE_QUOTE, 4: MODE_LTP}
+
+
+def test_consolidation_new_session_switches_the_socket(hub):
+    _rot(hub)
+    con = _con(hub)
+    con.connect(); con.subscribe_candidates(_candidates()); FakeKiteTicker.instances[0].sim_connect()
+    con.set_kite_session(SimpleNamespace(access_token="TODAY"))
+    assert FakeKiteTicker.instances[-1].access_token == "TODAY"
+
+
+def test_joining_with_a_newer_token_switches_but_an_older_one_does_not(hub):
+    _rot(hub)
+    con = _con(hub)
+    con.connect(); FakeKiteTicker.instances[0].sim_connect()            # opened with "tok"
+    stale = fyh_ticker.KiteTickerWorker(SimpleNamespace(access_token="STALE"), "NSE", hub=hub)
+    stale._load_maps = lambda e: True
+    stale.connect()
+    assert len(FakeKiteTicker.instances) == 1, "an older token must not replace the live one"
+    newer = _fyh(hub)
+    newer.kite = SimpleNamespace(access_token="TODAY")
+    newer.connect()
+    assert FakeKiteTicker.instances[-1].access_token == "TODAY"
+
+
+def test_session_change_before_going_live_opens_nothing(hub):
+    _rot(hub)
+    fyh = _fyh(hub)
+    fyh.set_kite_session(SimpleNamespace(access_token="TODAY"))       # not live yet
+    assert FakeKiteTicker.instances == []

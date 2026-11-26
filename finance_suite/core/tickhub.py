@@ -35,6 +35,9 @@ Consumers *declare* what they want; the hub owns the socket and reconciles:
   subscribe() closes the socket); otherwise the state is applied on connect.
 * Raw ticks fan out to every consumer; consumers filter to their own tokens
   exactly as before. One consumer raising never affects another.
+* New daily token mid-session: set_access_token() swaps in a fresh
+  KiteTicker (the token is baked into its URL), detaches and closes the old
+  one, and the normal on-connect reconcile restores every subscription.
 """
 
 from __future__ import annotations
@@ -82,11 +85,37 @@ def _default_ticker_factory(api_key, access_token, **kwargs):
     return KiteTicker(api_key, access_token, **kwargs)
 
 
+def _default_call_in_reactor(fn) -> bool:
+    """Run fn on the Twisted reactor thread (socket calls are not thread-safe).
+    Returns False if the reactor isn't running, so the caller can start it."""
+    from twisted.internet import reactor
+    if not reactor.running:
+        return False
+    reactor.callFromThread(fn)
+    return True
+
+
+def _default_is_current_token(token: str) -> bool:
+    """Only switch to the newest token saved today, never back to an older
+    one an app may still hold (that would break the feed for every app)."""
+    from .kite_auth import load_access_token
+    current = load_access_token()
+    return current is None or current == token
+
+
+_CALLBACKS = ("on_ticks", "on_connect", "on_close", "on_error", "on_reconnect", "on_noreconnect")
+
+
 class TickHub:
     def __init__(self, api_key: str, max_tokens: int = KITE_MAX_SUBSCRIPTIONS,
                  ticker_factory: Callable = _default_ticker_factory,
-                 start_thread: Callable[[Callable], None] = None):
+                 start_thread: Callable[[Callable], None] = None,
+                 call_in_reactor: Callable[[Callable], bool] = _default_call_in_reactor,
+                 is_current_token: Callable[[str], bool] = _default_is_current_token):
         self._api_key = api_key
+        self._is_current_token = is_current_token
+        self._call_in_reactor = call_in_reactor
+        self._token: Optional[str] = None
         self._max_tokens = max_tokens
         self._factory = ticker_factory
         self._start_thread = start_thread or (lambda fn: threading.Thread(target=fn, daemon=True).start())
@@ -134,31 +163,80 @@ class TickHub:
 
     # ── connection ───────────────────────────────────────────────────────────
     def start(self, access_token: str) -> bool:
-        """Open the shared socket once per process. Later calls are no-ops."""
+        """Open the shared socket once per process. Calling it again with the
+        same token is a no-op; with a new token it switches (see set_access_token)."""
         with self._lock:
             if self._ticker is not None:
+                if access_token and access_token != self._token and self._is_current_token(access_token):
+                    return self._rotate(access_token)
                 return True
-            try:
-                ticker = self._factory(
-                    self._api_key, access_token,
-                    reconnect=True, reconnect_max_tries=50,
-                    reconnect_max_delay=60, connect_timeout=30,
-                )
-            except ImportError as e:
-                self.last_error = f"kiteconnect not installed: {e}"
-                logger.error(self.last_error)
+            ticker = self._make_ticker(access_token)
+            if ticker is None:
                 return False
-            ticker.on_ticks = self._on_ticks
-            ticker.on_connect = self._on_connect
-            ticker.on_close = self._on_close
-            ticker.on_error = self._on_error
-            ticker.on_reconnect = self._on_reconnect
-            ticker.on_noreconnect = self._on_noreconnect
-            self._ticker = ticker
+            self._ticker, self._token = ticker, access_token
         # Same as both apps did before: KiteTicker.connect(threaded=True) on a
         # daemon thread; KiteTicker starts the reactor only if it isn't running.
         self._start_thread(lambda: ticker.connect(threaded=True))
         logger.info("TickHub: shared Kite WebSocket starting")
+        return True
+
+    def set_access_token(self, access_token: str) -> bool:
+        """A new daily token arrived (pasted, or KiteLogin run mid-session).
+        If the socket is open with a different token, switch it over so the
+        live feed survives the old token's expiry. No-op if not started yet
+        (the next start() uses the token) or if the token is unchanged."""
+        if not access_token:
+            return False
+        with self._lock:
+            if self._ticker is None or access_token == self._token:
+                return True
+            if not self._is_current_token(access_token):
+                logger.info("TickHub: ignoring an older Kite token; keeping the current one")
+                return True
+            return self._rotate(access_token)
+
+    @property
+    def access_token(self) -> Optional[str]:
+        return self._token
+
+    def _make_ticker(self, access_token):
+        try:
+            ticker = self._factory(
+                self._api_key, access_token,
+                reconnect=True, reconnect_max_tries=50,
+                reconnect_max_delay=60, connect_timeout=30,
+            )
+        except ImportError as e:
+            self.last_error = f"kiteconnect not installed: {e}"
+            logger.error(self.last_error)
+            return None
+        for cb in _CALLBACKS:
+            setattr(ticker, cb, getattr(self, f"_{cb}"))
+        return ticker
+
+    def _rotate(self, access_token) -> bool:
+        """Swap in a new KiteTicker for the new token. Caller holds the lock."""
+        new = self._make_ticker(access_token)
+        if new is None:
+            return False
+        old = self._ticker
+        # Detach first: the old socket's close must not reach consumers as a
+        # "connection dropped", and its late ticks/callbacks must be ignored.
+        for cb in _CALLBACKS:
+            setattr(old, cb, None)
+        self._ticker, self._token, self._connected = new, access_token, False
+
+        def _swap():
+            try:
+                old.close()
+            except Exception:
+                logger.exception("TickHub: error closing the previous Kite socket")
+            new.connect(threaded=True)      # reactor already running: just opens the socket
+
+        if not self._call_in_reactor(_swap):
+            # Reactor not running (e.g. the first socket never came up): start as on first use.
+            self._start_thread(_swap)
+        logger.info("TickHub: new Kite token; switching the shared WebSocket over")
         return True
 
     @property
@@ -241,6 +319,8 @@ class TickHub:
     # ── KiteTicker callbacks (reactor thread) ────────────────────────────────
     def _on_connect(self, ws, response):
         with self._lock:
+            if ws is not self._ticker:
+                return       # a replaced socket; ignore
             self._connected = True
             self._reconcile(full=True)
             n = len(self._compute_desired()[0])

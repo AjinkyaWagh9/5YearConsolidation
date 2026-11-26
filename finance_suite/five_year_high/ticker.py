@@ -111,6 +111,14 @@ class KiteTickerWorker(QObject):
     # PUBLIC API
     # =========================================================================
 
+    def set_kite_session(self, kite_session):
+        """A new Kite session (e.g. today's token pasted mid-session). If the
+        shared socket is already open with an older token, it switches over."""
+        self.kite = kite_session
+        token = getattr(kite_session, "access_token", None)
+        if self._started and token:
+            self.hub.set_access_token(token)
+
     def set_position_symbols(self, symbols: set[str]):
         """Symbols with open positions — they receive position_tick on every
         price change, even when they fail the proximity screen."""
@@ -170,6 +178,9 @@ class KiteTickerWorker(QObject):
         self._ensure_registered()
 
         if self._started or self.hub.is_started:
+            # Joining an open socket: if our session has today's newer token,
+            # switch the shared socket to it (no-op if same or older).
+            self.hub.set_access_token(getattr(self.kite, "access_token", None))
             # Shared socket already exists — declare tokens without restarting
             self._started = True
             if not self._push_subscriptions():

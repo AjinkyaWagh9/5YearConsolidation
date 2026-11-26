@@ -30,6 +30,7 @@ class FakeKiteTicker:
         self._is_first_connect = True
         self.connect_calls = 0
         self.fail_next_send = False
+        self.closed = False
         for cb in ("on_ticks", "on_open", "on_close", "on_error", "on_connect",
                    "on_reconnect", "on_noreconnect"):
             setattr(self, cb, None)
@@ -75,6 +76,10 @@ class FakeKiteTicker:
         for m, toks in modes.items():
             self.subscribe(toks)
             self.set_mode(m, toks)
+
+    def close(self, code=None, reason=None):      # KiteTicker.close: stop retrying, close socket
+        self.closed = True
+        self._close()
 
     def _close(self):
         was_open = self.ws is not None

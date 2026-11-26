@@ -4293,6 +4293,8 @@ class MainWindow(QMainWindow):
                 self._kite_session = kite
                 self._vol_spike_tracker.set_kite_session(kite)
                 self._chart_panel.set_kite_session(kite)
+                if self._ticker:
+                    self._ticker.set_kite_session(kite)
                 self._sidebar.set_kite_status(True)
                 logger.info("Kite session restored from saved token")
                 # Re-cache instruments if table is empty
@@ -4319,6 +4321,8 @@ class MainWindow(QMainWindow):
             self._kite_session = kite
             self._vol_spike_tracker.set_kite_session(kite)
             self._chart_panel.set_kite_session(kite)
+            if self._ticker:
+                self._ticker.set_kite_session(kite)   # live feed follows the new token
             self._sidebar.set_kite_status(True)
             self._set_status(
                 f"Kite connected as {profile.get('user_name', '')} — live prices enabled",

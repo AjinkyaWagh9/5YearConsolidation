@@ -187,3 +187,84 @@ def test_missing_kiteconnect_reports_instead_of_crashing():
     hub = TickHub("key", ticker_factory=factory, start_thread=lambda fn: fn())
     assert hub.start("tok") is False and "kiteconnect" in hub.last_error
     assert not hub.is_started
+
+
+# ── new daily token mid-session ──────────────────────────────────────────────
+def _rot_hub(current=lambda t: True, reactor_running=True):
+    FakeKiteTicker.instances.clear()
+    started = []
+    def call_in_reactor(fn):
+        if not reactor_running:
+            return False
+        fn(); return True
+    hub = TickHub("key", ticker_factory=FakeKiteTicker,
+                  start_thread=lambda fn: (started.append(fn), fn()),
+                  call_in_reactor=call_in_reactor, is_current_token=current)
+    return hub, started
+
+
+def test_new_token_switches_the_shared_socket():
+    hub, _ = _rot_hub()
+    log = []
+    hub.register("a", _consumer(log, "a")[0])
+    hub.set_subscriptions("a", {"g": SubscriptionGroup([1, 2], MODE_QUOTE)})
+    hub.start("TOKEN_MON")
+    old = FakeKiteTicker.instances[0]
+    old.sim_connect()
+    log.clear()
+
+    assert hub.set_access_token("TOKEN_TUE")
+    assert len(FakeKiteTicker.instances) == 2
+    old, new = FakeKiteTicker.instances
+    assert new.access_token == "TOKEN_TUE" and new.connect_calls == 1
+    assert old.closed and old.ws is None
+    assert ("a", "close") not in log, "closing the replaced socket must not look like a drop"
+    assert not hub.is_connected and hub.access_token == "TOKEN_TUE"
+
+    new.sim_connect()
+    assert new.server == {1: MODE_QUOTE, 2: MODE_QUOTE}, "subscriptions restored on the new socket"
+    assert ("a", "connect") in log
+
+
+def test_same_token_does_not_reopen_the_socket():
+    hub, _ = _rot_hub()
+    hub.register("a", _consumer()[0]); hub.start("T")
+    hub.set_access_token("T"); hub.start("T")
+    assert len(FakeKiteTicker.instances) == 1
+
+
+def test_token_before_start_just_waits_for_start():
+    hub, _ = _rot_hub()
+    hub.register("a", _consumer()[0])
+    hub.set_access_token("T")
+    assert FakeKiteTicker.instances == []
+    hub.start("T")
+    assert len(FakeKiteTicker.instances) == 1
+
+
+def test_an_older_token_never_replaces_the_current_one():
+    hub, _ = _rot_hub(current=lambda t: t == "TODAY")
+    hub.register("a", _consumer()[0]); hub.start("TODAY")
+    hub.set_access_token("YESTERDAY")
+    hub.start("YESTERDAY")
+    assert len(FakeKiteTicker.instances) == 1 and hub.access_token == "TODAY"
+
+
+def test_replaced_socket_events_are_ignored():
+    hub, _ = _rot_hub()
+    log = []
+    hub.register("a", _consumer(log, "a")[0]); hub.start("A")
+    old = FakeKiteTicker.instances[0]
+    old.sim_connect()
+    hub.set_access_token("B")
+    log.clear()
+    hub._on_connect(old, {})                      # a straggler from the old socket
+    hub._on_ticks(old, [{"instrument_token": 1}]) if old.on_ticks else None
+    assert not hub.is_connected and ("a", "connect") not in log
+
+
+def test_switch_works_even_if_the_reactor_is_not_running():
+    hub, started = _rot_hub(reactor_running=False)
+    hub.register("a", _consumer()[0]); hub.start("A")
+    hub.set_access_token("B")
+    assert len(started) == 2 and FakeKiteTicker.instances[1].connect_calls == 1
