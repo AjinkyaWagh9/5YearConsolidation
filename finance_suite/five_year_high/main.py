@@ -2239,8 +2239,12 @@ class MainWindow(QMainWindow):
     # Queued cross-thread delivery of position price refreshes
     _pos_price_ready = Signal(str, float)
 
-    def __init__(self):
+    def __init__(self, embedded: bool = False):
+        """embedded=True when hosted as a tab in the Finance Suite window: the
+        theme (stylesheet + palette) is then scoped to this window instead of
+        the whole QApplication, so it cannot restyle the other screener."""
         super().__init__()
+        self._embedded = embedded
         self.setWindowTitle("5YearHigh — NSE/BSE 5-Year High Alert System")
         self.resize(1440, 880)
         self.setMinimumSize(1100, 700)
@@ -2267,7 +2271,8 @@ class MainWindow(QMainWindow):
         self._summary_timer.setInterval(300)
         self._summary_timer.timeout.connect(self._update_summary_from_model)
 
-        QApplication.instance().setStyleSheet(QSS)
+        if not self._embedded:
+            QApplication.instance().setStyleSheet(QSS)
         self.setStyleSheet(QSS)
         self._build_ui()
         self._setup_dark_palette()
@@ -2293,7 +2298,10 @@ class MainWindow(QMainWindow):
         pal.setColor(QPalette.ToolTipText,     QColor("#0F172A"))
         pal.setColor(QPalette.Highlight,       QColor("#EFF6FF"))
         pal.setColor(QPalette.HighlightedText, QColor("#1E3A8A"))
-        QApplication.instance().setPalette(pal)
+        if self._embedded:
+            self.setPalette(pal)          # children inherit; other tabs unaffected
+        else:
+            QApplication.instance().setPalette(pal)
 
     def _build_ui(self):
         central = QWidget(); central.setObjectName("root")
