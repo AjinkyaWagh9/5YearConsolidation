@@ -91,6 +91,7 @@ hiddenimports += [
     "finance_suite.core.kite_auth",
     "finance_suite.core.kite_secrets",
     "finance_suite.core.ratelimit",
+    "finance_suite.core.tickhub",
     "finance_suite.core.alerts",
     "finance_suite.five_year_high.kite_login",
     "finance_suite.five_year_high.main",

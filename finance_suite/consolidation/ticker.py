@@ -8,7 +8,10 @@ Features:
 - Subscribes only candidates currently residing within their consolidation corridors (Option A).
 - Updates CMP, Drop %, and Distance to Breakout % in real-time.
 - Dispatches visual alert signals when a candidate approaches or breaches the upper base corridor boundary.
-- Reactor safety: KiteTicker Twisted reactor runs once and is never stopped.
+- The Kite WebSocket is owned by the process-wide TickHub
+  (finance_suite/core/tickhub.py), shared with the other screener. This worker
+  declares its candidate tokens (LTP); the hub resolves modes, never cuts
+  another consumer's tokens, and re-applies current tokens on reconnect.
 """
 
 from __future__ import annotations
@@ -22,11 +25,12 @@ from PySide6.QtCore import QObject, Signal, QTimer
 from .config import KITE_API_KEY, TICK_BATCH_MS, PROXIMITY_ALERT_PCT
 from .db import get_instrument_tokens, init_db
 from .engine import update_candidate_live
+from ..core.tickhub import (
+    get_hub, TickConsumer, SubscriptionGroup, MODE_LTP, PRIORITY_CANDIDATES,
+)
 
 logger = logging.getLogger("consolidation.ticker")
 
-_reactor_started = False
-_reactor_lock = threading.Lock()
 
 
 class ConsolidationTickerWorker(QObject):
@@ -51,10 +55,13 @@ class ConsolidationTickerWorker(QObject):
     ws_error = Signal(str)
     status_changed = Signal(str, str)
 
-    def __init__(self, kite_session=None, parent=None):
+    def __init__(self, kite_session=None, parent=None, hub=None):
         super().__init__(parent)
         self.kite = kite_session
-        self._ticker = None
+        self._hub = hub             # None -> the process-wide TickHub on first use
+        self._consumer_id = f"consolidation.ticker:{id(self):x}"
+        self._registered = False
+        self._started = False       # this worker has opened/joined the shared socket
         self._running = False
 
         # Maps
@@ -111,65 +118,61 @@ class ConsolidationTickerWorker(QObject):
         new_tokens = list(new_token_to_sym.keys())
         logger.info(f"Subscribing {len(new_tokens)} candidate tokens to Kite Ticker")
 
-        if self._ticker and self._running and getattr(self._ticker, "ws", None) is not None:
-            try:
-                if old_tokens:
-                    self._ticker.unsubscribe(old_tokens)
-                if new_tokens:
-                    self._ticker.subscribe(new_tokens)
-                    self._ticker.set_mode(self._ticker.MODE_LTP, new_tokens)
-                self.status_changed.emit(f"● Live — {len(new_tokens)} candidates streaming", "green")
-            except Exception as e:
-                logger.error(f"Error updating subscriptions: {e}")
-                self.ws_error.emit(f"Failed updating subscriptions: {e}")
+        if self._started and self._running:
+            # Recorded even while the socket is still connecting; the hub
+            # applies it on connect (previously such updates were lost).
+            if self._push_subscriptions():
+                if self.hub.is_connected:
+                    self.status_changed.emit(f"● Live — {len(new_tokens)} candidates streaming", "green")
+            else:
+                logger.error(f"Error updating subscriptions: {self.hub.last_error}")
+                self.ws_error.emit(f"Failed updating subscriptions: {self.hub.last_error}")
 
     def connect(self) -> bool:
-        """Starts or connects the WebSocket ticker."""
-        global _reactor_started
-
+        """Starts or joins the shared WebSocket."""
         if not self.kite or not getattr(self.kite, "access_token", None):
             self.ws_error.emit("Zerodha Kite not authenticated. Please log in.")
             self.status_changed.emit("● Kite Disconnected", "red")
             return False
 
         self._running = True
-        tokens = list(self._token_to_symbol.keys())
+        n = len(self._token_to_symbol)
+        self._ensure_registered()
 
-        with _reactor_lock:
-            already_started = _reactor_started
-
-        if already_started and self._ticker is not None:
-            try:
-                if tokens:
-                    self._ticker.subscribe(tokens)
-                    self._ticker.set_mode(self._ticker.MODE_LTP, tokens)
-                if not self._batch_timer.isActive():
-                    self._batch_timer.start()
-                self.ws_connected.emit()
-                self.status_changed.emit(f"● Live — {len(tokens)} candidates streaming", "green")
-                return True
-            except Exception as e:
-                logger.error(f"Re-subscribe on existing ticker failed: {e}")
-                self.ws_error.emit(f"Re-subscribe failed: {e}")
+        if self._started or self.hub.is_started:
+            self._started = True
+            if not self._push_subscriptions():
+                logger.error(f"Re-subscribe on existing ticker failed: {self.hub.last_error}")
+                self.ws_error.emit(f"Re-subscribe failed: {self.hub.last_error}")
                 return False
+            if not self._batch_timer.isActive():
+                self._batch_timer.start()
+            if self.hub.is_connected:
+                self.ws_connected.emit()
+                self.status_changed.emit(f"● Live — {n} candidates streaming", "green")
+            else:
+                self.status_changed.emit("Connecting to Kite WebSocket…", "yellow")
+            return True
         else:
-            self._start_ticker(tokens)
+            self._push_subscriptions()   # recorded now, applied when the socket connects
+            if not self.hub.start(self.kite.access_token):
+                self.ws_error.emit("kiteconnect library not installed.")
+            else:
+                self._started = True
+                self.status_changed.emit("Connecting to Kite WebSocket…", "yellow")
 
         self._batch_timer.start()
         return True
 
     def disconnect(self):
-        """Stops processing ticks and unsubscribes while preserving Twisted reactor."""
+        """Stops processing ticks and withdraws this worker's tokens; the shared
+        socket and Twisted reactor stay alive for the other screener."""
         self._running = False
         self._batch_timer.stop()
 
-        if self._ticker:
-            tokens = list(self._token_to_symbol.keys())
-            if tokens:
-                try:
-                    self._ticker.unsubscribe(tokens)
-                except Exception as e:
-                    logger.debug(f"Unsubscribe on disconnect: {e}")
+        if self._started:
+            if not self.hub.clear(self._consumer_id):
+                logger.debug(f"Unsubscribe on disconnect: {self.hub.last_error}")
 
         self.ws_disconnected.emit()
         self.status_changed.emit("● Disconnected", "muted")
@@ -178,52 +181,41 @@ class ConsolidationTickerWorker(QObject):
         """Alias for disconnect to support uniform worker cleanup."""
         self.disconnect()
 
-    def _start_ticker(self, tokens: List[int]):
-        global _reactor_started
+    # ── TickHub plumbing ────────────────────────────────────────────────────
+    @property
+    def hub(self):
+        if self._hub is None:
+            self._hub = get_hub()
+        return self._hub
 
-        try:
-            from kiteconnect import KiteTicker
-        except ImportError:
-            self.ws_error.emit("kiteconnect library not installed.")
+    def _ensure_registered(self):
+        if not self._registered:
+            self.hub.register(self._consumer_id, TickConsumer(
+                on_ticks=self._on_ticks,
+                on_connect=self._on_connect,
+                on_close=self._on_close,
+                on_error=self._on_error,
+                on_reconnect=self._on_reconnect,
+                on_noreconnect=self._on_noreconnect,
+            ))
+            self._registered = True
+
+    def _push_subscriptions(self) -> bool:
+        with self._maps_lock:
+            tokens = list(self._token_to_symbol.keys())
+        return self.hub.set_subscriptions(self._consumer_id, {
+            "candidates": SubscriptionGroup(tokens, MODE_LTP, PRIORITY_CANDIDATES),
+        })
+
+    # ── WebSocket callbacks (fanned out by the TickHub, reactor thread) ─────
+    def _on_connect(self, ws, response):
+        # The hub has already (re)applied every consumer's current tokens.
+        if not self._running:
             return
-
-        access_token = self.kite.access_token
-
-        self._ticker = KiteTicker(
-            KITE_API_KEY,
-            access_token,
-            reconnect=True,
-            reconnect_max_tries=50,
-            reconnect_max_delay=60,
-            connect_timeout=30,
-        )
-
-        self._ticker.on_ticks = self._on_ticks
-        self._ticker.on_connect = lambda ws, r: self._on_connect(ws, tokens)
-        self._ticker.on_close = self._on_close
-        self._ticker.on_error = self._on_error
-        self._ticker.on_reconnect = self._on_reconnect
-        self._ticker.on_noreconnect = self._on_noreconnect
-
-        t = threading.Thread(
-            target=self._ticker.connect,
-            kwargs={"threaded": True},
-            daemon=True,
-        )
-        t.start()
-
-        with _reactor_lock:
-            _reactor_started = True
-
-        self.status_changed.emit("Connecting to Kite WebSocket…", "yellow")
-
-    def _on_connect(self, ws, tokens: List[int]):
-        if tokens:
-            self._ticker.subscribe(tokens)
-            self._ticker.set_mode(self._ticker.MODE_LTP, tokens)
-        logger.info(f"Kite WebSocket connected — {len(tokens)} tokens subscribed")
+        n = len(self._token_to_symbol)
+        logger.info(f"Kite WebSocket connected — {n} tokens subscribed")
         self.ws_connected.emit()
-        self.status_changed.emit(f"● Live — {len(tokens)} candidates streaming", "green")
+        self.status_changed.emit(f"● Live — {n} candidates streaming", "green")
 
     def _on_close(self, ws, code, reason):
         if not self._running:

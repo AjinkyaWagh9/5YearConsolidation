@@ -89,6 +89,7 @@ hiddenimports += [
     "finance_suite.core.kite_auth",
     "finance_suite.core.kite_secrets",
     "finance_suite.core.ratelimit",
+    "finance_suite.core.tickhub",
 ]
 
 # Optional icon candidate

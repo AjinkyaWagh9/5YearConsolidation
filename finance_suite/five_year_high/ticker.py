@@ -5,14 +5,15 @@ Real-time price feed via Kite WebSocket.
 
 Key design decisions
 --------------------
-* The Twisted reactor (used by KiteTicker) is a SINGLETON — once stopped via
-  reactor.stop() it cannot be restarted in the same process.
-  Fix: NEVER call ticker.stop(). Use ticker.close() to drop the WebSocket
-  while keeping the reactor alive, then reconnect by calling connect() again
-  using reactor.callLater/callFromThread.
+* The Kite WebSocket is owned by the process-wide TickHub
+  (finance_suite/core/tickhub.py), shared with the other screener. This
+  worker only *declares* its tokens (owned positions first, then the scan
+  list); the hub unions every consumer's tokens, resolves modes, enforces the
+  3,000 cap and re-applies the current state on every reconnect. The hub
+  never stops the Twisted reactor (it cannot be restarted in-process).
 
-* To switch exchanges or add BOTH mode: unsubscribe old tokens,
-  update internal maps, subscribe new tokens — no reactor restart needed.
+* To switch exchanges or add BOTH mode: reload the maps and re-declare the
+  tokens — the hub subscribes/unsubscribes only the difference.
 
 * Tick batching: raw ticks arrive many times per second. We accumulate them
   in a dict and process every TICK_BATCH_MS ms on the Qt main thread.
@@ -35,6 +36,10 @@ from .db import (
     get_all_stocks_from_db,
 )
 from .engine import check_proximity, check_volume
+from ..core.tickhub import (
+    get_hub, TickConsumer, SubscriptionGroup,
+    MODE_QUOTE, PRIORITY_POSITIONS, PRIORITY_SCAN,
+)
 
 logger = logging.getLogger("5yearhigh.ticker")
 
@@ -44,10 +49,6 @@ TICK_BATCH_MS = 100   # screening 3000 symbols takes <2 ms — plenty of headroo
 # For BOTH mode we cap at this value: NSE first, then BSE fills the remainder
 KITE_MAX_SUBSCRIPTIONS = 3000
 
-# Track whether the Twisted reactor thread has ever been started in this process.
-# Once started it must NEVER be stopped — so we only call connect(threaded=True) once.
-_reactor_started = False
-_reactor_lock    = threading.Lock()
 
 
 class KiteTickerWorker(QObject):
@@ -80,11 +81,14 @@ class KiteTickerWorker(QObject):
     ws_error        = Signal(str)
     status_changed  = Signal(str, str)
 
-    def __init__(self, kite_session, exchange: str, parent=None):
+    def __init__(self, kite_session, exchange: str, parent=None, hub=None):
         super().__init__(parent)
         self.kite      = kite_session
         self.exchange  = exchange   # "NSE", "BSE", or "BOTH"
-        self._ticker   = None
+        self._hub      = hub        # None -> the process-wide TickHub on first use
+        self._consumer_id = f"5yearhigh.ticker:{id(self):x}"
+        self._registered = False
+        self._started  = False      # this worker has opened/joined the shared socket
         self._running  = False
 
         self._cache_map:   dict[str, dict] = {}
@@ -112,27 +116,27 @@ class KiteTickerWorker(QObject):
         price change, even when they fail the proximity screen."""
         with self._maps_lock:
             new_symbols = set(symbols) - self._position_symbols
+            changed = set(symbols) != self._position_symbols
             self._position_symbols = set(symbols)
-            
-            if self._ticker and self._running and new_symbols:
-                from .db import get_all_instrument_tokens
+
+            if self._started and self._running and changed:
                 exchanges = ["NSE", "BSE"] if self.exchange == "BOTH" else [self.exchange]
-                new_tokens_to_sub = []
+                added = 0
                 for exch in exchanges:
-                    tok_map = get_all_instrument_tokens(list(new_symbols), exch)
+                    tok_map = get_all_instrument_tokens(list(new_symbols), exch) if new_symbols else {}
                     for sym, token in tok_map.items():
                         if token not in self._token_map:
                             self._token_map[token] = sym
                             self._exchange_map[sym] = exch
-                            new_tokens_to_sub.append(token)
-                
-                if new_tokens_to_sub:
-                    try:
-                        self._ticker.subscribe(new_tokens_to_sub)
-                        self._ticker.set_mode(self._ticker.MODE_QUOTE, new_tokens_to_sub)
-                        logger.info(f"Dynamically subscribed to {len(new_tokens_to_sub)} new position tokens")
-                    except Exception as e:
-                        logger.error(f"Failed to dynamically subscribe: {e}")
+                            added += 1
+
+                # Re-declare even with no new tokens: a symbol that became an
+                # owned position moves to the top-priority group.
+                if self._push_subscriptions():
+                    if added:
+                        logger.info(f"Dynamically subscribed to {added} new position tokens")
+                else:
+                    logger.error(f"Failed to dynamically subscribe: {self.hub.last_error}")
 
     def update_lookback_days(self, lookback_days: int, precomputed_map: dict[str, dict] | None = None):
         """Update cache map with newly calculated lookback highs without disconnecting the WebSocket."""
@@ -154,8 +158,7 @@ class KiteTickerWorker(QObject):
             logger.info(f"Ticker cache reloaded with {len(new_cache_map)} stocks for lookback {lookback_days} days")
 
     def connect(self) -> bool:
-        """Load cache + tokens, open (or reuse) the WebSocket."""
-        global _reactor_started
+        """Load cache + tokens, open (or join) the shared WebSocket."""
         init_db()
 
         ok = self._load_maps(self.exchange)
@@ -163,29 +166,33 @@ class KiteTickerWorker(QObject):
             return False
 
         self._running = True
-        tokens = list(self._token_map.keys())
+        n = len(self._token_map)
+        self._ensure_registered()
 
-        with _reactor_lock:
-            already_started = _reactor_started
-
-        if already_started and self._ticker is not None:
-            # Reactor already running — resubscribe without restarting
-            try:
-                self._ticker.subscribe(tokens)
-                self._ticker.set_mode(self._ticker.MODE_QUOTE, tokens)
-                n = len(tokens)
-                # Restart batch timer if stopped by a previous disconnect()
-                if not self._batch_timer.isActive():
-                    self._batch_timer.start()
+        if self._started or self.hub.is_started:
+            # Shared socket already exists — declare tokens without restarting
+            self._started = True
+            if not self._push_subscriptions():
+                logger.error(f"Resubscribe failed: {self.hub.last_error}")
+                self.ws_error.emit(f"Resubscribe failed: {self.hub.last_error}")
+                return False
+            # Restart batch timer if stopped by a previous disconnect()
+            if not self._batch_timer.isActive():
+                self._batch_timer.start()
+            if self.hub.is_connected:
                 self.ws_connected.emit()
                 self.status_changed.emit(f"● Live  —  {n:,} instruments", "green")
                 logger.info(f"Resubscribed {n} tokens on existing connection")
-            except Exception as e:
-                logger.error(f"Resubscribe failed: {e}")
-                self.ws_error.emit(f"Resubscribe failed: {e}")
-                return False
+            else:
+                # Socket is (re)connecting; the hub applies the tokens on connect
+                self.status_changed.emit("Connecting to Kite WebSocket…", "yellow")
         else:
-            self._start_ticker(tokens)
+            self._push_subscriptions()   # recorded now, applied when the socket connects
+            if not self.hub.start(self.kite.access_token):
+                self.ws_error.emit("kiteconnect not installed — run: pip install kiteconnect")
+            else:
+                self._started = True
+                self.status_changed.emit("Connecting to Kite WebSocket…", "yellow")
 
         self._batch_timer.start()
         return True
@@ -195,17 +202,9 @@ class KiteTickerWorker(QObject):
         Switch subscriptions to new_exchange without restarting the reactor.
         new_exchange: "NSE", "BSE", or "BOTH"
         """
-        if not self._ticker:
+        if not self._started:
             self.exchange = new_exchange
             return self.connect()
-
-        # Unsubscribe current tokens
-        old_tokens = list(self._token_map.keys())
-        if old_tokens:
-            try:
-                self._ticker.unsubscribe(old_tokens)
-            except Exception as e:
-                logger.debug(f"Unsubscribe error (ignored): {e}")
 
         with self._active_lock:
             self._active_symbols.clear()
@@ -215,21 +214,20 @@ class KiteTickerWorker(QObject):
         with self._maps_lock:
             ok = self._load_maps(new_exchange)
         if not ok:
+            # As before: the old exchange's tokens stop streaming on failure
+            self.hub.clear(self._consumer_id)
             return False
 
-        new_tokens = list(self._token_map.keys())
-        try:
-            self._ticker.subscribe(new_tokens)
-            self._ticker.set_mode(self._ticker.MODE_QUOTE, new_tokens)
-        except Exception as e:
-            logger.error(f"Resubscribe failed: {e}")
+        # The hub subscribes/unsubscribes only the difference
+        if not self._push_subscriptions():
+            logger.error(f"Resubscribe failed: {self.hub.last_error}")
             return False
 
         # Restart batch timer (was stopped by disconnect())
         if not self._batch_timer.isActive():
             self._batch_timer.start()
 
-        n = len(new_tokens)
+        n = len(self._token_map)
         self.ws_connected.emit()
         self.status_changed.emit(f"● Live  —  {n:,} instruments ({new_exchange})", "green")
         logger.info(f"Switched to {new_exchange}: {n} tokens")
@@ -237,26 +235,56 @@ class KiteTickerWorker(QObject):
 
     def disconnect(self):
         """
-        Logical disconnect: unsubscribe all tokens so no ticks are received.
-        The WebSocket connection and Twisted reactor stay alive so reconnecting
-        later never needs to restart the reactor (avoids ReactorNotRestartable).
+        Logical disconnect: withdraw this worker's tokens so no ticks are
+        processed. The shared WebSocket and Twisted reactor stay alive (the
+        other screener may still be streaming; the reactor cannot restart).
         """
         self._running = False
         self._batch_timer.stop()
         with self._active_lock:
             self._active_symbols.clear()
 
-        if self._ticker:
-            tokens = list(self._token_map.keys())
-            if tokens:
-                try:
-                    self._ticker.unsubscribe(tokens)
-                except Exception as e:
-                    logger.debug(f"Unsubscribe on disconnect: {e}")
+        if self._started:
+            if not self.hub.clear(self._consumer_id):
+                logger.debug(f"Unsubscribe on disconnect: {self.hub.last_error}")
 
         self.ws_disconnected.emit()
         self.status_changed.emit("● Disconnected", "muted")
         logger.info("Ticker disconnected (unsubscribed, reactor kept alive)")
+
+    # =========================================================================
+    # INTERNAL — TickHub plumbing
+    # =========================================================================
+
+    @property
+    def hub(self):
+        if self._hub is None:
+            self._hub = get_hub()
+        return self._hub
+
+    def _ensure_registered(self):
+        if not self._registered:
+            self.hub.register(self._consumer_id, TickConsumer(
+                on_ticks=self._on_ticks,
+                on_connect=self._on_connect,
+                on_close=self._on_close,
+                on_error=self._on_error,
+                on_reconnect=self._on_reconnect,
+                on_noreconnect=self._on_noreconnect,
+            ))
+            self._registered = True
+
+    def _push_subscriptions(self) -> bool:
+        """Declare this worker's tokens: owned positions first (never dropped
+        before anything else), then the scan list in load order (NSE first)."""
+        token_map = dict(self._token_map)
+        positions = set(self._position_symbols)
+        pos_tokens  = [t for t, s in token_map.items() if s in positions]
+        scan_tokens = [t for t, s in token_map.items() if s not in positions]
+        return self.hub.set_subscriptions(self._consumer_id, {
+            "positions": SubscriptionGroup(pos_tokens, MODE_QUOTE, PRIORITY_POSITIONS),
+            "scan":      SubscriptionGroup(scan_tokens, MODE_QUOTE, PRIORITY_SCAN),
+        })
 
     # =========================================================================
     # INTERNAL — map loading
@@ -367,56 +395,14 @@ class KiteTickerWorker(QObject):
         return True
 
     # =========================================================================
-    # WEBSOCKET SETUP
+    # WEBSOCKET CALLBACKS (fanned out by the TickHub, reactor thread)
     # =========================================================================
 
-    def _start_ticker(self, tokens: list[int]):
-        global _reactor_started
-
-        try:
-            from kiteconnect import KiteTicker
-        except ImportError:
-            self.ws_error.emit("kiteconnect not installed — run: pip install kiteconnect")
+    def _on_connect(self, ws, response):
+        # The hub has already (re)applied every consumer's current tokens.
+        if not self._running:
             return
-
-        access_token = self.kite.access_token
-
-        self._ticker = KiteTicker(
-            KITE_API_KEY, access_token,
-            reconnect=True,
-            reconnect_max_tries=50,
-            reconnect_max_delay=60,
-            connect_timeout=30,
-        )
-        self._tokens = tokens
-
-        self._ticker.on_ticks       = self._on_ticks
-        self._ticker.on_connect     = lambda ws, r: self._on_connect(ws, tokens)
-        self._ticker.on_close       = self._on_close
-        self._ticker.on_error       = self._on_error
-        self._ticker.on_reconnect   = self._on_reconnect
-        self._ticker.on_noreconnect = self._on_noreconnect
-
-        t = threading.Thread(
-            target=self._ticker.connect,
-            kwargs={"threaded": True},
-            daemon=True,
-        )
-        t.start()
-
-        with _reactor_lock:
-            _reactor_started = True
-
-        self.status_changed.emit("Connecting to Kite WebSocket…", "yellow")
-
-    # =========================================================================
-    # WEBSOCKET CALLBACKS
-    # =========================================================================
-
-    def _on_connect(self, ws, tokens: list[int]):
-        self._ticker.subscribe(tokens)
-        self._ticker.set_mode(self._ticker.MODE_QUOTE, tokens)
-        n = len(tokens)
+        n = len(self._token_map)
         logger.info(f"WebSocket connected — {n} instruments ({self.exchange})")
         self.ws_connected.emit()
         self.status_changed.emit(f"● Live  —  {n:,} instruments", "green")
