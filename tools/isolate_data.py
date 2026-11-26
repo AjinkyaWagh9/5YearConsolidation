@@ -1,7 +1,7 @@
 """
 Keep test runs away from live data.
 
-Several 5YearHigh tests write positions, notes and cache rows through the
+Several 5YearHigh tests write positions, notes and cache rows (and log lines) through the
 app's normal DB layer, so without this they land in the real
 5YearHigh/data/stock_cache.db (they did, for a long time). isolate() points
 both apps' database and token files at throwaway copies BEFORE any database
@@ -56,6 +56,9 @@ def isolate() -> Path:
         _copy_sqlite(live_db, d / db_name)                       # tests may rely on real data
         cfg.CACHE_DB = d / db_name
         cfg.TOKEN_FILE = d / "access_token.json"
+        # 5YearHigh's main.py attaches a file handler (and crash/faulthandler
+        # files beside it) at import time; keep test logs out of the live log.
+        cfg.LOG_FILE = d / Path(cfg.LOG_FILE).name
 
     _done = True
     return tmp
