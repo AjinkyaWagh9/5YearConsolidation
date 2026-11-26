@@ -40,11 +40,17 @@ python -m finance_suite.consolidation               # Consolidation GUI
 python -m finance_suite.consolidation.kite_login    # Consolidation daily login
 ```
 
+Running a file directly also works, e.g. `python finance_suite/five_year_high/__main__.py`
+or an IDE's "Run Python File" on `main.py` / `kite_login.py`.
+
 ## Tests
 
 ```
 pytest                     # both suites, from the repo root
 ```
+
+Tests run against temporary copies of both databases and token files
+(`tools/isolate_data.py`); they never write to your live `data/` folders.
 
 ## Build (Windows)
 

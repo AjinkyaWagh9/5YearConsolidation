@@ -10,6 +10,16 @@ from pathlib import Path
 from PySide6.QtWidgets import QApplication
 from PySide6.QtCore import Qt
 
+# Launched directly as a file (e.g. an IDE "Run" button) instead of with
+# `python -m`: re-run this module as part of the package so relative imports work.
+if __name__ == "__main__" and not __package__:
+    import runpy as _runpy, sys as _sys
+    from pathlib import Path as _Path
+    _sys.path.insert(0, str(_Path(__file__).resolve().parents[2]))   # repo root
+    _runpy.run_module("finance_suite.consolidation.main", run_name="__main__", alter_sys=True)
+    raise SystemExit(0)
+
+
 from .config import LOG_FILE
 from .ui_main import MainWindow
 

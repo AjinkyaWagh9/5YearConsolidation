@@ -22,6 +22,16 @@ from typing import Optional, List, Dict, Tuple, Any
 import pandas as pd
 import numpy as np
 
+# Launched directly as a file (e.g. an IDE "Run" button) instead of with
+# `python -m`: re-run this module as part of the package so relative imports work.
+if __name__ == "__main__" and not __package__:
+    import runpy as _runpy, sys as _sys
+    from pathlib import Path as _Path
+    _sys.path.insert(0, str(_Path(__file__).resolve().parents[2]))   # repo root
+    _runpy.run_module("finance_suite.five_year_high.validate", run_name="__main__", alter_sys=True)
+    raise SystemExit(0)
+
+
 from .config import APP_HOME
 _test_dir = str(APP_HOME / "tests")
 if _test_dir not in sys.path:

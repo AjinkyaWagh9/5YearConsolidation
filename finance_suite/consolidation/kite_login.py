@@ -17,6 +17,16 @@ import logging
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s")
 logger = logging.getLogger("kite_login")
 
+# Launched directly as a file (e.g. an IDE "Run" button) instead of with
+# `python -m`: re-run this module as part of the package so relative imports work.
+if __name__ == "__main__" and not __package__:
+    import runpy as _runpy, sys as _sys
+    from pathlib import Path as _Path
+    _sys.path.insert(0, str(_Path(__file__).resolve().parents[2]))   # repo root
+    _runpy.run_module("finance_suite.consolidation.kite_login", run_name="__main__", alter_sys=True)
+    raise SystemExit(0)
+
+
 from ..core.kite_auth import run_browser_login
 from .config import TOKEN_FILE
 
